@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { adapters, commandAdapter } from './adapters/index.mjs';
 import { READ_ON } from './adapters/documented.mjs';
-import { findProgram, watch } from './process.mjs';
+import { CannotStart, findProgram, watch } from './process.mjs';
 import { prove } from './prove.mjs';
 import { exitCodeFor, runJob } from './run.mjs';
 import { UsageError, cleanEnv } from './snapshot.mjs';
@@ -35,7 +35,7 @@ ${notRunNames()}
   --brief <file>         the task from a file (- reads it from stdin)
   --allow <pattern>      a file, folder or pattern the agent may change, from the repo root; repeat for more
   --check <command>      a command that must exit 0 after the job; repeat for more
-  --read-only            ask a question; any changed file is a problem (refused when we know no way that cannot edit)
+  --read-only            ask a question; any changed file is a problem (refused when we know no start that refuses edits)
   --continue <run folder>  go on in the session of an earlier job (Codex and Claude Code), for a correction
   --cd <folder>          work in this folder (default: here)
   --timeout <time>       stop the agent after this long (default 60m)
@@ -45,7 +45,7 @@ ${notRunNames()}
   --model, --effort      passed to the agent (refused when we know no option for it)
   --out <folder>         where to save the run (default: a new temporary folder)
 
-tools: the supported agents, what is installed here, and how each was tested
+tools: the built-in agents, what is installed here, and how each was tested
 prove: run five small real jobs with one agent in a temporary repo and write a report (four when --read-only is refused)
   --to, --model, --effort, --out <file>, --name <agent name, for "command">
 
@@ -138,7 +138,9 @@ async function showTools() {
       const end = await watch({ file: program.file, args: [...program.args, '--version'], env: cleanEnv(), timeoutMs: 15_000, onOut: (c) => { text += c; }, onErr: (c) => { errors += c; } });
       const line = (text.trim() || errors.trim()).split(/\r?\n/)[0];
       state = end.exitCode === 0 ? `installed (${line || 'no version shown'})` : `found, but asking for its version failed (exit code ${end.exitCode ?? 'none'}${line ? `: ${line}` : ''})`; // VS Code puts a stub named copilot on PATH
-    } catch { /* not installed */ }
+    } catch (error) {
+      if (error instanceof CannotStart) state = `found, but ${error.message}`;
+    }
     console.log(`${adapter.id.padEnd(11)} ${adapter.name.padEnd(22)} ${state}\n            tested: ${adapter.tested ?? `not run by us, from the maker's documentation, read on ${READ_ON}`}${adapter.docs ? `\n            risk:   ${adapter.risk}\n            docs:   ${adapter.docs}` : ''}`);
   }
   console.log('\nAny other agent that can edit files without asking works with --to command, too.');

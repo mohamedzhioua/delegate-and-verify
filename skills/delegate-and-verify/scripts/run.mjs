@@ -15,7 +15,7 @@ const HOME = join(tmpdir(), `delegate-and-verify${process.getuid ? `-${process.g
 const ORDER = ['not_started', 'stopped', 'timed_out', 'stalled', 'agent_failed', 'out_of_scope', 'git_state_changed', 'no_change', 'checks_failed', 'unverified'];
 
 export const PROVES = 'Proves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff.';
-const GREEN_BEFORE = 'Every check passed before the job too, so none of them shows that this change works.';
+const GREEN_BEFORE = 'Every check passed before the job too, so on their own they do not show that this change works. Look in the patch for a test that fails without it.';
 const PROVES_NO_SCOPE = 'Proves: what changed, that your checks exit 0. Scope was not limited (no --allow). Does not prove the change is correct. Read patch.diff.';
 
 export const VERDICTS = [...ORDER, 'checks_passed', 'answered'];
@@ -125,7 +125,7 @@ function describe(before, after) {
 
 // Refused before anything starts: we do not guess an option.
 export function checkKnown(adapter, { readOnly, model, effort }) {
-  if (readOnly && adapter.noQuestion) throw new UsageError(`We know no documented way to start ${adapter.name} so that it cannot edit, so --read-only is refused. Ask another agent.`);
+  if (readOnly && adapter.noQuestion) throw new UsageError(`We know no documented start of ${adapter.name} that refuses edits, so --read-only is refused. Ask another agent.`);
   if (model && adapter.noModel) throw new UsageError(`We know no model option for ${adapter.name}, so --model is refused. Set the model in the agent itself.`);
   if (effort && adapter.noEffort) throw new UsageError(`We know no effort option for ${adapter.name}, so --effort is refused. Set it in the agent itself.`);
 }

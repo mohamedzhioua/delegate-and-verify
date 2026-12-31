@@ -6,6 +6,7 @@ import { delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:pat
 const isWindows = process.platform === 'win32';
 
 export class NotFound extends Error {}
+export class CannotStart extends NotFound {} // it is there, but we cannot start it safely
 
 function isFile(path) {
   try {
@@ -22,7 +23,7 @@ function isFile(path) {
 function readShim(path) {
   const targets = [...readFileSync(path, 'utf8').matchAll(/"%(?:~dp0|dp0%)\\?([^"%]+\.(?:c?js|mjs|exe))"/gi)].map((m) => m[1]).filter((t) => !/^node\.exe$/i.test(t));
   const target = targets.at(-1);
-  if (!target) throw new NotFound(`${path} is a script this tool cannot start safely. Give the real program instead (an .exe or a .js file).`);
+  if (!target) throw new CannotStart(`${path} is a script this tool cannot start safely. Give the real program instead (an .exe or a .js file).`);
   const file = join(dirname(path), target);
   return /\.exe$/i.test(file) ? { file, args: [] } : { file: process.execPath, args: [file] };
 }

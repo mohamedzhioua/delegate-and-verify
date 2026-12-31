@@ -107,7 +107,8 @@ Exit code 2 means that the command had a mistake, or that the tool cannot handle
 **`checks_passed` does not mean the change is correct.** It means what the table says. Read the patch: the last line of the output, `Saved in <folder>`, names the folder with `patch.diff`.
 
 - **Your unfinished work is safe to have.** The saved patch holds only what this job changed.
-- **"Failed before, passes now"** is the strongest line. Each check runs before the job too. If all of them passed before, the output says that they do not show that the change works.
+- **"Failed before, passes now"** is the strongest line. Each check runs before the job too. If all of them passed before, the output says that on their own they do not show that the change works. Then look in the patch for a test that fails without it.
+- **The strongest proof:** write the failing test yourself, then delegate the fix and leave the tests out of `--allow`. If the agent changes the test, the job ends as `out_of_scope`.
 - **"Look at these first"** appears when the agent changed test files or check settings, because a green check means less when the test was edited.
 - **"Changed while the checks ran"** appears when your checks wrote files. They are not in the patch and do not change the verdict.
 - **Every job is saved** in a folder outside your repo: `result.json` for scripts and, as far as the job got, the patch, the agent's report and the log of every check.
@@ -126,16 +127,16 @@ The [web page](https://mohamedzhioua.github.io/delegate-and-verify/) shows five 
 <details>
 <summary><strong>20 agents that we have not run</strong></summary>
 
-We wrote their start commands from the makers' own documentation, read on 2026-12-31. We have not run any of them, so an option can be wrong or out of date. Before the start, the tool prints the whole command, its risk and the link.
+We wrote their start commands from the makers' own documentation, read on 2026-12-31. One detail comes from source code: that OpenCode reads the task from stdin. We have not run any of them, so an option can be wrong or out of date. Before the start, the tool prints the whole command, its risk and the link.
 
 | Agent | How | Run by us? | `--read-only` |
 |---|---|---|---|
-| [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference) | `--to copilot` | No | Works |
+| [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference) | `--to copilot` | No | Documented |
 | [OpenCode](https://opencode.ai/docs/cli/) | `--to opencode` | No | Refused |
 | [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/cli-reference.md) | `--to gemini` | No | Refused |
 | [Google Antigravity CLI](https://antigravity.google/docs/cli/reference/) | `--to antigravity` | No | Refused |
-| [Grok Build](https://github.com/xai-org/grok-build/blob/2bdd1d6a63/crates/codegen/xai-grok-pager/docs/user-guide/14-headless-mode.md) | `--to grok` | No | Works |
-| [Devin CLI](https://docs.devin.ai/cli/reference/commands) | `--to devin` | No | Works |
+| [Grok Build](https://github.com/xai-org/grok-build/blob/2bdd1d6a63/crates/codegen/xai-grok-pager/docs/user-guide/14-headless-mode.md) | `--to grok` | No | Documented |
+| [Devin CLI](https://docs.devin.ai/cli/reference/commands) | `--to devin` | No | Documented |
 | [Aider](https://aider.chat/docs/scripting.html) | `--to aider` | No | Refused |
 | [Cline CLI](https://docs.cline.bot/cli/cli-reference.md) | `--to cline` | No | Refused |
 | [Goose](https://goose-docs.ai/docs/guides/running-tasks) | `--to goose` | No | Refused |
@@ -143,20 +144,20 @@ We wrote their start commands from the makers' own documentation, read on 2026-1
 | [Kimi Code](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-command.html) | `--to kimi` | No | Refused |
 | [Mistral Vibe](https://github.com/mistralai/mistral-vibe/blob/main/docs/programmatic-mode.md) | `--to vibe` | No | Refused |
 | [Amp](https://ampcode.com/docs/cli/execute-mode) | `--to amp` | No | Refused |
-| [Factory Droid](https://docs.factory.com/droid-exec/overview.md) | `--to droid` | No | Works |
+| [Factory Droid](https://docs.factory.com/droid-exec/overview.md) | `--to droid` | No | Documented |
 | [Qoder CLI](https://docs.qoder.com/cli/run-in-scripts.md) | `--to qoder` | No | Refused |
 | [TRAE CLI](https://docs.trae.cn/cli_non-interactive-execution.md) | `--to trae` | No | Refused |
 | [Command Code](https://commandcode.ai/docs/headless) | `--to commandcode` | No | Refused |
 | [MiniMax Code](https://agent.minimax.io/docs/cli/automation.md) | `--to minimax` | No | Refused |
-| [Muse Code](https://dev.meta.ai/docs/muse-code/extending.md) | `--to muse` | No | Works |
-| [Pi](https://docs.earendil.com/pi/latest/cli) | `--to pi` | No | Works |
+| [Muse Code](https://dev.meta.ai/docs/muse-code/extending.md) | `--to muse` | No | Documented |
+| [Pi](https://docs.earendil.com/pi/latest/cli) | `--to pi` | No | Documented |
 
 - **Which mode:** the mildest one we found in which the agent can edit files without asking. Some of them can also run commands. `tools` shows the risk of each.
-- **`--read-only`** is refused where we know no documented way to start the agent so that it cannot edit.
+- **`--read-only`** is refused where we know no documented start that refuses edits. "Documented" means that the maker describes one. We have not run it.
 - **`--model` and `--effort`** are refused where we know no option for them. Set them in the agent itself.
-- **Trusted folders:** Qoder edits only in a folder that you have trusted in it. Cline refuses such a job in a folder that is not on its trusted list, unless you set `CLINE_TRUST_WORKSPACE=1`.
+- **Trusted folders:** Qoder edits, and Devin starts, only in a folder that you have trusted in it. Cline refuses a job without a terminal in a folder that is not on its trusted list, unless you set `CLINE_TRUST_WORKSPACE=1`. `prove` uses new temporary folders, so with these three it can end badly for that reason alone.
 - **Goose:** if you chose another permission mode, set `GOOSE_MODE=auto`.
-- **Aider and Command Code** can leave their own files in the repo (`.aider*`, `.commandcode/`). They count as changes, unless Git ignores them.
+- **Aider and Command Code** can leave their own files in the repo (`.aider*`, `.commandcode/`). They count as changes. With `--allow`, Aider's files end the job as `out_of_scope`, unless Git ignores them.
 - **Muse Code on Windows:** its installer adds a script that this tool can probably not start.
 
 Do you have one of them? `npx delegate-and-verify prove --to <name>` runs five small jobs and writes a report, or four where `--read-only` is refused. [Please send it](CONTRIBUTING.md), good or bad.

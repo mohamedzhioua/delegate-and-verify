@@ -46,5 +46,5 @@ If you change the description in `SKILL.md`, test when the skill starts. This ru
 node evals/run.mjs claude sonnet
 ```
 
-Our last results are in `evals/`: 14 of 14 with Claude Code, and 9 of 14 with Codex and `gpt-6-luna`. Codex 0.179 shows its model only
+Our last results are in `evals/`: 14 of 14 with Claude Code, and 9 of 14 with Codex and `gpt-6-luna`, one of the five a run that did not end in time. Codex 0.179 shows its model only
 the names of skills (`omit_skill_descriptions` is on), so there a description cannot help. Name the skill: `$delegate-and-verify`.

@@ -45,7 +45,7 @@ describe('documents', { concurrency: 4 }, () => {
   it('README names every agent, and says for each if we have run it', () => {
     const readme = read('README.md');
     for (const a of Object.values(adapters)) {
-      const row = a.docs ? `| [${a.name}](${a.docs}) | \`--to ${a.id}\` | No | ${a.noQuestion ? 'Refused' : 'Works'} |\n` : `| ${a.name} | \`--to ${a.id}\` | ${/^not run/.test(a.tested) ? 'No' : '**Yes**'}`;
+      const row = a.docs ? `| [${a.name}](${a.docs}) | \`--to ${a.id}\` | No | ${a.noQuestion ? 'Refused' : 'Documented'} |\n` : `| ${a.name} | \`--to ${a.id}\` | ${/^not run/.test(a.tested) ? 'No' : '**Yes**'}`;
       assert.ok(readme.includes(row), `README.md needs this row: ${row}`);
     }
   });

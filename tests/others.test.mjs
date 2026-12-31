@@ -20,6 +20,15 @@ describe('tools', () => {
     assert.match(stdout, /^codex .* found, but asking for its version failed \(exit code 127: Not found\. Run codex to install it\.\)$/m);
     assert.match(stdout, /^claude .* not installed$/m);
   });
+
+  it('tools says why it cannot start a launcher that it found', { skip: process.platform !== 'win32' }, () => {
+    const { dir, env } = fake('codex', []);
+    writeFileSync(join(dir, 'muse.cmd'), '@powershell -File "%~dp0launcher.ps1" %*\r\n');
+    const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
+    const { stdout } = spawnSync(process.execPath, [CLI, 'tools'], { env: { ...env, [key]: dir }, encoding: 'utf8' });
+    assert.match(stdout, /^muse .* found, but .*muse\.cmd is a script this tool cannot start safely\./m);
+    assert.match(stdout, /^claude .* not installed$/m);
+  });
 });
 
 describe('the task as an argument', () => {

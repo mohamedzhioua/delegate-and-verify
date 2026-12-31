@@ -1,36 +1,40 @@
-// The agents that we have not run. A fake program takes the place of each: a test must never start a real agent.
+// The agents that we have not run. What we know about them is data, so most of it is checked without starting anything.
+// Where the tool is started, a fake program takes the place of the agent: a test must never start a real one.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import documented from '../skills/delegate-and-verify/scripts/adapters/documented.mjs';
 import { adapters } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
+import { checkKnown, notRunByUs } from '../skills/delegate-and-verify/scripts/run.mjs';
+import { UsageError } from '../skills/delegate-and-verify/scripts/snapshot.mjs';
 import { CLI, fake, folder, makeRepo, run } from './helpers.mjs';
 
-const TASK = 'Fix "it" & keep %PATH% $HOME `x`, é\nline 2 {task}';
+const TASK = '- Fix "it" & keep %PATH% $HOME `x`, é\nline 2 {task}';
 
-// The whole command, written out once more, so that a change in the data is seen. <brief>, <task> and <run> stand for
-// the task file, the task and the run folder.
+// The whole command, written out once more, so that a change in the data is seen. <brief> and <run> stand for the task
+// file and the run folder, <task> for "Your task: " and the task in one argument. Without <brief> and <task>: stdin.
 const EXPECTED = {
   copilot: {
     edit: 'copilot -s --allow-tool=write --no-ask-user --no-auto-update',
     question: 'copilot -s --available-tools=view,grep,glob --no-ask-user --no-auto-update',
-    options: '--model=m --effort=low',
+    model: '--model=m', effort: '--effort=low',
   },
   opencode: { edit: 'opencode run' },
   gemini: { edit: 'gemini --approval-mode=auto_edit' },
   antigravity: { edit: 'agy -p <task> --mode accept-edits' },
   grok: {
     edit: 'grok --no-auto-update --prompt-file <brief> --permission-mode dontAsk --allow Read --allow Grep --allow Edit --allow Write',
-    question: 'grok --no-auto-update --prompt-file <brief> --tools read_file,grep,list_dir',
-    options: '--model m --effort low',
+    question: 'grok --no-auto-update --prompt-file <brief> --permission-mode dontAsk --tools read_file,grep,list_dir',
+    model: '--model m', effort: '--effort low',
   },
   devin: {
-    edit: 'devin -p --prompt-file <brief> --permission-mode accept-edits --respect-workspace-trust false',
-    question: 'devin -p --prompt-file <brief> --permission-mode normal --respect-workspace-trust false',
-    options: '--model m',
+    edit: 'devin -p --prompt-file <brief> --permission-mode accept-edits',
+    question: 'devin -p --prompt-file <brief> --permission-mode normal',
+    model: '--model m',
   },
-  aider: { edit: 'aider --message-file <brief> --yes-always --no-auto-commits --no-dirty-commits --no-gitignore --chat-history-file <run>/aider.chat.history.md --input-history-file <run>/aider.input.history' },
+  aider: { edit: 'aider --message-file <brief> --yes-always --no-auto-commits --no-dirty-commits --no-gitignore --no-check-update --no-show-release-notes --no-suggest-shell-commands --no-detect-urls --chat-history-file <run>/aider.chat.history.md --input-history-file <run>/aider.input.history' },
   cline: { edit: 'cline --auto-approve true' },
   goose: { edit: 'goose run --no-session -i -' },
   qwen: { edit: 'qwen --approval-mode auto-edit' },
@@ -41,85 +45,115 @@ const EXPECTED = {
   qoder: { edit: 'qoder --permission-mode accept_edits -p' },
   trae: { edit: 'traecli exec --sandbox workspace-write --ask-for-approval never -' },
   commandcode: { edit: 'command-code --yolo --skip-onboarding -p' },
-  minimax: { edit: 'mcode exec --input - --permission smart --output-format text', options: '--model m --effort low' },
+  minimax: { edit: 'mcode exec --input - --permission smart --output-format text', model: '--model m', effort: '--effort low' },
   muse: {
     edit: 'muse exec --disable-approval --disable-shell --disable-request-user-input --prompt-file <brief>',
     question: 'muse exec --disable-write --disable-shell --disable-request-user-input --prompt-file <brief>',
-    options: '--model m --reasoning-effort low',
+    model: '--model m', effort: '--reasoning-effort low',
   },
   pi: {
     edit: 'pi --print --no-session --no-approve --no-mcp --tools read,grep,find,ls,edit,write',
     question: 'pi --print --no-session --no-approve --no-mcp --tools read,grep,find,ls',
-    options: '--model m --thinking low',
+    model: '--model m', effort: '--thinking low',
   },
 };
-const documented = Object.values(adapters).filter((a) => a.docs);
-const missing = (id) => ['--read-only', '--model', '--effort'].filter((name) => adapters[id][{ '--read-only': 'noQuestion', '--model': 'noModel', '--effort': 'noEffort' }[name]]);
 
-// What the fake saw must be the expected command, with the whole task in exactly one place.
-function sameStart({ args, stdin, brief }, line, r, program) {
-  const text = readFileSync(join(r.runDir, 'brief.md'), 'utf8');
-  assert.ok(text.startsWith(TASK));
-  const values = { '<brief>': join(r.runDir, 'brief.md'), '<task>': text };
-  assert.deepEqual([program, ...args], line.split(' ').map((part) => values[part] ?? part.replace('<run>', r.runDir)));
-  assert.equal(stdin, line.includes('<brief>') || line.includes('<task>') ? '' : text);
-  if (line.includes('<brief>')) assert.equal(brief, text);
-}
+// The options that say yes to everything, and the only agents that may have one: we found nothing milder for them.
+const YES_TO_ALL = /(?<= )--(yolo|dangerously\S*|yes-always|auto-approve( true)?|allow-all\S*)(?= )/g;
+const MAY_SAY_YES = { aider: ['--yes-always'], cline: ['--auto-approve true'], commandcode: ['--yolo'] };
 
-describe('agents from the documentation', { concurrency: 4 }, () => {
+const command = (line, { brief, task, run: runDir }) => line.split(' ').map((part) => ({ '<brief>': brief, '<task>': `Your task: ${task}` })[part] ?? part.replace('<run>', runDir));
+const route = (line) => (line.includes('<brief>') ? 'file' : line.includes('<task>') ? 'argument' : 'stdin');
+
+describe('the data of each agent', () => {
   it('all of them are in this test', () => {
-    assert.deepEqual(documented.map((a) => a.id).sort(), Object.keys(EXPECTED).sort());
+    assert.deepEqual(documented.map((a) => a.id), Object.keys(EXPECTED));
   });
 
-  for (const a of documented) {
-    const { edit, question, options } = EXPECTED[a.id];
+  for (const { id } of documented) {
+    const a = adapters[id];
+    const { edit, question, model, effort } = EXPECTED[id];
+    const values = { brief: '/tmp/run/brief.md', task: TASK, run: '/tmp/run' };
+    const start = { task: TASK, briefPath: values.brief, runDir: values.run };
 
-    it(`${a.id}: starts an edit as documented, and says first that we have not run it`, async () => {
-      const p = fake(a.program, ['Fixed.', 'Two lines.']);
-      const r = await run(makeRepo(), ['--to', a.id, '--brief', '-', '--check', 'node --version'], p, TASK);
-      assert.equal(r.result?.verdict, 'checks_passed', r.stdout + r.stderr);
-      sameStart(p.seen(), edit, r, a.program);
-      assert.equal(readFileSync(join(r.runDir, 'report.md'), 'utf8'), 'Fixed.\nTwo lines.\n');
-      const shown = edit.replace('<brief>', join(r.runDir, 'brief.md')).replaceAll('<run>', r.runDir).replace('<task>', '"<the task>"');
-      for (const part of [`We have not run ${a.name}.`, `\n  ${shown}\n`, a.risk, a.docs]) assert.ok(r.stderr.includes(part), `${part}\nis not in\n${r.stderr}`);
-      assert.ok(r.stderr.indexOf('We have not run') < r.stderr.indexOf('is working'));
+    it(`${id}: the command, how the task goes in, and what is shown before the start`, () => {
+      assert.deepEqual([a.program, ...a.args(start)], command(edit, values));
+      assert.equal(a.takesBriefFile, route(edit) !== 'stdin'); // then stdin stays empty
+      assert.equal(a.takesTaskArgument, route(edit) === 'argument');
+      const shown = edit.replace('<brief>', values.brief).replaceAll('<run>', values.run).replace('<task>', '"Your task: <the task>"');
+      assert.equal(notRunByUs(a, start), `We have not run ${a.name}. This command comes from its maker's documentation:\n  ${shown}\n  Risk: ${a.risk}\n  Docs: ${a.docs}`);
+      if (!question) return;
+      assert.deepEqual([a.program, ...a.args({ ...start, readOnly: true })], command(question, values));
+      assert.equal(route(question), route(edit));
     });
 
-    it(`${a.id}: an exit code other than 0 is agent_failed`, async () => {
-      const r = await run(makeRepo(), ['--to', a.id, '--brief', '-'], fake(a.program, ['Fixed.'], { exit: 4 }), TASK);
-      assert.equal(r.result?.verdict, 'agent_failed', r.stdout + r.stderr);
-      assert.match(r.stdout, /exit code 4/);
-    });
-
-    if (question) {
-      it(`${a.id}: starts a question as documented`, async () => {
-        const p = fake(a.program, ['It is 2.'], { edits: false });
-        const r = await run(makeRepo(), ['--to', a.id, '--read-only', '--brief', '-'], p, TASK);
-        assert.equal(r.result?.verdict, 'answered', r.stdout + r.stderr);
-        assert.match(r.stdout, /It is 2\./);
-        sameStart(p.seen(), question, r, a.program);
-      });
-    }
-
-    it(`${a.id}: passes on the options we know, and refuses the others before it starts`, async () => {
-      const given = { ...(a.noModel ? {} : { model: 'm' }), ...(a.noEffort ? {} : { effort: 'low' }) };
-      const job = { task: 't', briefPath: 'b', runDir: 'r' };
-      assert.deepEqual(a.args({ ...job, ...given }), [...a.args(job), ...(options?.split(' ') ?? [])]);
-      assert.equal(a.noQuestion, !question);
-      for (const name of missing(a.id)) {
-        const p = fake(a.program, []);
-        const r = await run(makeRepo(), ['--to', a.id, name, ...(name === '--read-only' ? [] : ['x']), 'do it'], p);
-        assert.equal(r.status, 2);
-        assert.ok(r.stderr.includes(a.name) && r.stderr.includes(`${name} is refused`), r.stderr);
-        assert.ok(!existsSync(join(p.dir, 'seen.json')));
+    it(`${id}: passes on the options we know, and refuses the others`, () => {
+      const added = (options) => a.args({ ...start, ...options }).slice(a.args(start).length).join(' ');
+      for (const [name, options, known] of [['--read-only', { readOnly: true }, question], ['--model', { model: 'm' }, model], ['--effort', { effort: 'low' }, effort]]) {
+        if (!known) assert.throws(() => checkKnown(a, options), (e) => e instanceof UsageError && e.message.includes(a.name) && e.message.includes(`${name} is refused`));
+        else {
+          checkKnown(a, options);
+          if (!options.readOnly) assert.equal(added(options), known);
+        }
       }
     });
 
-    it(`${a.id}: has a link to the maker and a risk that names the option`, () => {
+    it(`${id}: a link to the maker, a risk that names the option, and no yes to everything unless it is on the list`, () => {
       assert.match(a.docs, /^https:\/\/\S+$/);
       const named = [...a.risk.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
       assert.ok(named.length && named.every((part) => ` ${edit} `.includes(` ${part} `)), a.risk);
       assert.match(a.risk, /^[^.]+(\.[^.\s]+)*[^.]*\.$/); // one sentence
+      assert.deepEqual(` ${a.args(start).join(' ')} `.match(YES_TO_ALL) ?? [], MAY_SAY_YES[id] ?? []);
+      if (question) assert.deepEqual(` ${a.args({ ...start, readOnly: true }).join(' ')} `.match(YES_TO_ALL), null);
+    });
+  }
+});
+
+describe('a real start, with a fake program', { concurrency: 4 }, () => {
+  // What the fake saw must be the expected command, with the whole task in exactly one place.
+  function sameStart({ args, stdin, brief }, line, r, program) {
+    const file = join(r.runDir, 'brief.md');
+    const text = readFileSync(file, 'utf8');
+    assert.ok(text.startsWith(TASK));
+    assert.deepEqual([program, ...args], command(line, { brief: file, task: text, run: r.runDir }));
+    assert.equal(stdin, route(line) === 'stdin' ? text : '');
+    if (route(line) === 'file') assert.equal(brief, text);
+  }
+
+  for (const [id, way] of [['copilot', 'by stdin'], ['grok', 'as a file'], ['antigravity', 'as an argument that does not begin with -'], ['aider', 'as a file, and its own files go to the run folder']]) {
+    it(`${id}: the task arrives whole, ${way}`, async () => {
+      const { name, program, risk } = adapters[id];
+      const p = fake(program, ['Fixed.', 'Two lines.']);
+      const r = await run(makeRepo(), ['--to', id, '--brief', '-', '--check', 'node --version'], p, TASK);
+      assert.equal(r.result?.verdict, 'checks_passed', r.stdout + r.stderr);
+      sameStart(p.seen(), EXPECTED[id].edit, r, program);
+      assert.equal(readFileSync(join(r.runDir, 'report.md'), 'utf8'), 'Fixed.\nTwo lines.\n');
+      const warning = r.stderr.indexOf(`We have not run ${name}.`);
+      assert.ok(warning !== -1 && r.stderr.includes(risk) && warning < r.stderr.indexOf('is working'), r.stderr);
+    });
+  }
+
+  it('a question starts the read-only command', async () => {
+    const p = fake('devin', ['It is 2.'], { edits: false });
+    const r = await run(makeRepo(), ['--to', 'devin', '--read-only', '--brief', '-'], p, TASK);
+    assert.equal(r.result?.verdict, 'answered', r.stdout + r.stderr);
+    assert.match(r.stdout, /It is 2\./);
+    sameStart(p.seen(), EXPECTED.devin.question, r, 'devin');
+  });
+
+  it('an exit code other than 0 is agent_failed', async () => {
+    const r = await run(makeRepo(), ['--to', 'goose', 'x'], fake('goose', ['Fixed.'], { exit: 4 }));
+    assert.equal(r.result?.verdict, 'agent_failed', r.stdout + r.stderr);
+    assert.match(r.stdout, /exit code 4/);
+  });
+
+  for (const option of [['--read-only'], ['--model', 'm'], ['--effort', 'low']]) {
+    it(`${option[0]} is refused where we know no option for it, and nothing starts`, async () => {
+      const p = fake('goose', []);
+      const r = await run(makeRepo(), ['--to', 'goose', ...option, 'x'], p);
+      assert.equal(r.status, 2);
+      assert.ok(r.stderr.includes(`${option[0]} is refused`), r.stderr);
+      assert.ok(!existsSync(join(p.dir, 'seen.json')));
     });
   }
 });
@@ -137,7 +171,7 @@ describe('tools and prove', () => {
     }
   });
 
-  it('prove runs with them, and leaves the question out when there is no way that cannot edit', () => {
+  it('prove runs with them, and leaves the question out when there is no start that refuses edits', () => {
     const prove = (id, program) => {
       const out = join(folder(), 'report.json');
       const r = spawnSync(process.execPath, [CLI, 'prove', '--to', id, '--out', out], { cwd: folder(), env: fake(program, ['ok'], { edits: false }).env, encoding: 'utf8' });

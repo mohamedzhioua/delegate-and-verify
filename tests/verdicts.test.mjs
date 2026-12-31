@@ -36,7 +36,10 @@ describe('verdicts', { concurrency: 6 }, () => {
   it('checks_passed: says so when no check could show that the change works', async () => {
     const r = await job(makeRepo(), ['fix'], { checks: ['node -e "0"'] });
     assert.equal(r.verdict, 'checks_passed');
-    assert.match(r.meaning, /Every check passed before the job too, so none of them shows that this change works\./);
+    assert.match(r.meaning, /Every check passed before the job too, so on their own they do not show that this change works\. Look in the patch for a test that fails without it\./);
+    const notRunBefore = await job(makeRepo(), ['fix'], { checks: ['node -e "0"'], baseline: false });
+    assert.equal(notRunBefore.verdict, 'checks_passed');
+    assert.doesNotMatch(notRunBefore.meaning, /passed before/);
   });
 
   it('out_of_scope: one file inside, one outside, and the check is not run', async () => {

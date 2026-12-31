@@ -1,6 +1,6 @@
 // Agents that we have not run. Every line below is put together from the maker's own documentation.
 //
-//   edit, question  the arguments for a job, and for --read-only. No question: we know no documented way that cannot edit.
+//   edit, question  the arguments for a job, and for --read-only. No question: we know no documented start that refuses edits.
 //                   {brief} is the path of the task file, {task} the task itself, {run} the run folder. Without {brief}
 //                   and {task}, the task goes to stdin.
 //   model, effort   the option, if we know one. An option that ends with = takes its value in the same argument.
@@ -20,6 +20,7 @@ export default [
   },
   {
     id: 'opencode', name: 'OpenCode', program: 'opencode',
+    // That it reads the task from stdin comes from the maker's source code, not from its docs page.
     edit: ['run'], // not --auto: that also says yes where the default rules would ask, such as for .env files
     docs: 'https://opencode.ai/docs/cli/',
     risk: '`opencode run` does not ask: by default it changes files and runs commands with the rights of your account.',
@@ -32,7 +33,7 @@ export default [
   },
   {
     id: 'antigravity', name: 'Google Antigravity CLI', program: 'agy',
-    edit: ['-p', '{task}', '--mode', 'accept-edits'], // plain text only as an argument
+    edit: ['-p', 'Your task: {task}', '--mode', 'accept-edits'], // plain text only as an argument, and a task can begin with -
     docs: 'https://antigravity.google/docs/cli/reference/',
     risk: '`--mode accept-edits` lets it change files without asking, and a refused action does not end the job with an error.',
   },
@@ -40,23 +41,24 @@ export default [
     id: 'grok', name: 'Grok Build', program: 'grok',
     // The modes are on https://docs.grok.com/build/enterprise. The guide below is for version 1.0.45.
     edit: ['--no-auto-update', '--prompt-file', '{brief}', '--permission-mode', 'dontAsk', '--allow', 'Read', '--allow', 'Grep', '--allow', 'Edit', '--allow', 'Write'],
-    question: ['--no-auto-update', '--prompt-file', '{brief}', '--tools', 'read_file,grep,list_dir'],
+    question: ['--no-auto-update', '--prompt-file', '{brief}', '--permission-mode', 'dontAsk', '--tools', 'read_file,grep,list_dir'],
     model: '--model', effort: '--effort',
     docs: 'https://github.com/xai-org/grok-build/blob/2bdd1d6a63/crates/codegen/xai-grok-pager/docs/user-guide/14-headless-mode.md',
     risk: '`--permission-mode dontAsk` stops the questions: it may read and change any file, and everything else is refused.',
   },
   {
     id: 'devin', name: 'Devin CLI', program: 'devin',
-    edit: ['-p', '--prompt-file', '{brief}', '--permission-mode', 'accept-edits', '--respect-workspace-trust', 'false'],
-    question: ['-p', '--prompt-file', '{brief}', '--permission-mode', 'normal', '--respect-workspace-trust', 'false'],
+    edit: ['-p', '--prompt-file', '{brief}', '--permission-mode', 'accept-edits'],
+    question: ['-p', '--prompt-file', '{brief}', '--permission-mode', 'normal'],
     model: '--model',
     docs: 'https://docs.devin.ai/cli/reference/commands',
-    risk: '`--permission-mode accept-edits` lets it change files in the folder without asking, and `--respect-workspace-trust false` skips the check whether you trust the folder.',
+    risk: '`--permission-mode accept-edits` lets it change files in the folder without asking, but only in a folder that you have trusted in Devin.',
   },
   {
     id: 'aider', name: 'Aider', program: 'aider',
     edit: [
       '--message-file', '{brief}', '--yes-always', '--no-auto-commits', '--no-dirty-commits', '--no-gitignore',
+      '--no-check-update', '--no-show-release-notes', '--no-suggest-shell-commands', '--no-detect-urls', // --yes-always would say yes to these too
       '--chat-history-file', '{run}/aider.chat.history.md', '--input-history-file', '{run}/aider.input.history', // else they are new files in the repo
     ],
     docs: 'https://aider.chat/docs/scripting.html',
@@ -72,7 +74,7 @@ export default [
     id: 'goose', name: 'Goose', program: 'goose',
     edit: ['run', '--no-session', '-i', '-'],
     docs: 'https://goose-docs.ai/docs/guides/running-tasks',
-    risk: '`goose run` does not ask by default: it can change and delete files and use its extensions.',
+    risk: '`goose run` does not ask by default: it can change and delete files, run commands and use its extensions.',
   },
   {
     id: 'qwen', name: 'Qwen Code', program: 'qwen',
@@ -96,7 +98,7 @@ export default [
     id: 'amp', name: 'Amp', program: 'amp',
     edit: ['-x'],
     docs: 'https://ampcode.com/docs/cli/execute-mode',
-    risk: '`amp -x` uses all its tools without asking.',
+    risk: '`amp -x` uses all its tools without asking, shell commands included.',
   },
   {
     id: 'droid', name: 'Factory Droid', program: 'droid',

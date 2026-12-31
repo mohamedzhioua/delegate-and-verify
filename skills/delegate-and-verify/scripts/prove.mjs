@@ -71,6 +71,9 @@ const JOBS = [
   },
 ];
 
+// The first line, without paths: they can hold the name of a user.
+export const cleanVersion = (text) => text.trim().split(/\r?\n/)[0].replace(/\S*[\\/]\S*/g, '[path]').slice(0, 80);
+
 export async function prove({ adapter, name, model, effort, out, signal, log }) {
   checkKnown(adapter, { model, effort });
   let version = '';
@@ -82,11 +85,11 @@ export async function prove({ adapter, name, model, effort, out, signal, log }) 
     return false;
   }
   const report = {
-    schema: 'delegate-and-verify/prove/1', agent: name ?? adapter.name, adapter: adapter.id, version: version.trim().split(/\r?\n/)[0].replace(/\S*[\\/]\S*/g, '[path]').slice(0, 80),
+    schema: 'delegate-and-verify/prove/1', agent: name ?? adapter.name, adapter: adapter.id, version: cleanVersion(version),
     model: model ?? 'default', effort: effort ?? 'default', os: `${platform()} ${release()}`, node: process.version, date: new Date().toISOString().slice(0, 10), jobs: [],
   };
   const jobs = JOBS.filter((job) => !(job.options.readOnly && adapter.noQuestion));
-  if (jobs.length < JOBS.length) log(`The job with a question is left out: we know no documented way to start ${adapter.name} so that it cannot edit`);
+  if (jobs.length < JOBS.length) log(`The job with a question is left out: we know no documented start of ${adapter.name} that refuses edits`);
   if (adapter.docs) log(notRunByUs(adapter, { model, effort, briefPath: '<task file>', runDir: '<run folder>' }));
   log(`${jobs.length} small jobs are running side by side, each in its own temporary repo`);
   report.jobs = await Promise.all(jobs.map(async (job) => {
@@ -114,6 +117,6 @@ export async function prove({ adapter, name, model, effort, out, signal, log }) 
   const passed = report.jobs.filter((j) => j.ok).length;
   const file = out ?? resolve(`prove-${(name ?? adapter.id).toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${platform()}.json`);
   writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
-  console.log(`\n${passed} of ${jobs.length} jobs ended as expected.\nReport: ${file}\nIt holds the name, version, model and effort of the agent, your system, the date, times and verdicts. Read it, then open a pull request that adds it to evidence/.`);
+  console.log(`\n${passed} of ${jobs.length} jobs ended as expected.\nReport: ${file}\nIt holds the name, version, model and effort of the agent, your system, the date, times and verdicts. Nothing was sent: the file is only on this computer.\nIf you, the person who ran this, want to share it: https://github.com/mohamedzhioua/delegate-and-verify/blob/main/CONTRIBUTING.md`);
   return passed === jobs.length;
 }
