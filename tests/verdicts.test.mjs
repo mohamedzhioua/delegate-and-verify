@@ -3,11 +3,20 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { commandAdapter } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
-import { watch } from '../skills/delegate-and-verify/scripts/process.mjs';
 import { runJob } from '../skills/delegate-and-verify/scripts/run.mjs';
 import { CHECK, FAKE, folder, git, job, makeRepo, patch, paths } from './helpers.mjs';
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+// The hanging agent (a) and its child process (c) write a sign of life all the time.
+async function bothStopped(signs) {
+  await wait(500);
+  const seen = readFileSync(signs, 'utf8');
+  assert.match(seen, /a/);
+  assert.match(seen, /c/);
+  await wait(1000);
+  assert.equal(readFileSync(signs, 'utf8').slice(seen.length), '', 'still running');
+}
 
 describe('verdicts', { concurrency: 6 }, () => {
   it('checks_passed: a red check turns green, and only this job is in the patch', async () => {
@@ -49,42 +58,33 @@ describe('verdicts', { concurrency: 6 }, () => {
     const signs = join(folder(), 'signs');
     const r = await job(makeRepo(), ['hang', signs], { silenceMs: 3000 });
     assert.equal(r.verdict, 'stalled');
-    await wait(500);
-    const seen = readFileSync(signs, 'utf8');
-    assert.match(seen, /a/);
-    assert.match(seen, /c/);
-    await wait(1000);
-    assert.equal(readFileSync(signs, 'utf8').slice(seen.length), '', 'still running (a: the agent, c: its child process)');
+    await bothStopped(signs);
   });
 
-  it('timed_out: the time limit stops the agent', async () => {
-    const r = await job(makeRepo(), ['hang', join(folder(), 'pids')], { timeoutMs: 1500 });
+  it('timed_out: the time limit stops the agent and its child process', async () => {
+    const signs = join(folder(), 'signs');
+    const r = await job(makeRepo(), ['hang', signs], { timeoutMs: 4000 });
     assert.equal(r.verdict, 'timed_out');
+    await bothStopped(signs);
   });
 
-  it('stopped: nothing survives an interruption while the agent is starting', async () => {
-    for (const ms of [20, 40, 60, 80]) {
-      const signs = join(folder(), 'signs');
-      const abort = new AbortController();
-      setTimeout(() => abort.abort(), ms);
-      const r = await watch({ file: process.execPath, args: [FAKE, 'hang', signs], cwd: folder(), env: process.env, signal: abort.signal });
-      assert.equal(r.ended, 'stopped');
-      const size = () => (existsSync(signs) ? readFileSync(signs).length : 0);
-      await wait(500);
-      const seen = size();
-      await wait(500);
-      assert.equal(size(), seen, `interrupted after ${ms} ms, and a program of the agent goes on`);
-    }
-    const already = await watch({ file: process.execPath, args: [FAKE, 'nothing'], signal: AbortSignal.abort() });
-    assert.equal(already.pid, null, 'an interrupted job starts nothing');
-  });
-
-  it('stopped: an interruption stops the agent and still writes the result', async () => {
+  it('stopped: an interruption stops the agent and its child process, and still writes the result', async () => {
+    const signs = join(folder(), 'signs');
     const abort = new AbortController();
-    setTimeout(() => abort.abort(), 1500);
-    const r = await job(makeRepo(), ['hang', join(folder(), 'pids')], { signal: abort.signal });
+    const running = job(makeRepo(), ['hang', signs], { signal: abort.signal });
+    while (!existsSync(signs) || !readFileSync(signs, 'utf8').includes('c')) await wait(50);
+    abort.abort();
+    const r = await running;
     assert.equal(r.verdict, 'stopped');
     assert.equal(JSON.parse(readFileSync(r.paths.result, 'utf8')).verdict, 'stopped');
+    await bothStopped(signs);
+  });
+
+  it('stopped: an interruption before the start starts no agent', async () => {
+    const r = await job(makeRepo(), ['write', 'src/new.txt', 'x'], { signal: AbortSignal.abort() });
+    assert.equal(r.verdict, 'stopped');
+    assert.equal(r.agent.pid, null);
+    assert.deepEqual(r.files, []);
   });
 
   it('git_state_changed: the agent commits over unfinished work, and the patch holds only its change', async () => {

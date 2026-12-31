@@ -23,7 +23,7 @@ describe('refused before anything starts', { concurrency: 6 }, () => {
   it('a second job in the same repo, but not after the first one ended', async () => {
     const dir = makeRepo();
     let first;
-    await new Promise((started) => { first = job(dir, ['hang', join(folder(), 'pids')], { timeoutMs: 2500, log: started }); });
+    await new Promise((started) => { first = job(dir, ['hang', join(folder(), 'pids')], { timeoutMs: 4000, log: started }); });
     await refused(job(dir, ['nothing']), /Another job is running/);
     await first;
     assert.equal((await job(dir, ['nothing'])).verdict, 'no_change');

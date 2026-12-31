@@ -224,11 +224,10 @@ export async function runJob(options) {
     Object.assign(result.agent, { session: seen.session, pid: r.pid, exitCode: r.exitCode, ended: r.ended, seconds: r.seconds, usage: seen.usage });
     writeFileSync(paths.report, `${seen.answer}\n`);
 
-    const doubt = r.allStopped === false ? ' We could not confirm that all its programs ended.' : '';
     if (r.startError) problem('not_started', `${adapter.name} could not be started: ${r.startError}`);
-    else if (r.ended === 'stopped') problem('stopped', `The job was interrupted, and the agent was stopped.${doubt}`);
-    else if (r.ended === 'timed_out') problem('timed_out', `The agent was stopped after ${Math.round(timeoutMs / 1000)} s (--timeout).${doubt}`);
-    else if (r.ended === 'stalled') problem('stalled', `The agent printed nothing for ${Math.round(silenceMs / 1000)} s and was stopped (--silence).${doubt}`);
+    else if (r.ended === 'stopped') problem('stopped', 'The job was interrupted, and the agent was stopped.');
+    else if (r.ended === 'timed_out') problem('timed_out', `The agent was stopped after ${Math.round(timeoutMs / 1000)} s (--timeout).`);
+    else if (r.ended === 'stalled') problem('stalled', `The agent printed nothing for ${Math.round(silenceMs / 1000)} s and was stopped (--silence).`);
     else if (seen.error) problem('agent_failed', seen.error);
     else if (r.ended === 'exit' && r.exitCode !== 0) problem('agent_failed', `The agent ended with exit code ${r.exitCode}. ${tail(errors || output, 5)}`.trim());
     else if (!seen.done) problem('agent_failed', 'The agent ended without its final message.');

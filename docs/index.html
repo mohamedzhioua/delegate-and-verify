@@ -81,6 +81,9 @@
   .hide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .after { margin-top: 32px; }
   .tag { margin: 0 0 10px; font: 600 14px var(--mono); color: var(--muted); }
+  .film { margin: 40px 0 0; }
+  .film img { display: block; width: 100%; height: auto; background: #0b0f16; }
+  .film figcaption { margin-top: 10px; max-width: 80ch; font-size: 0.9rem; color: var(--muted); }
   section.first { margin-top: 48px; }
   .copy { display: flex; gap: 10px; align-items: stretch; margin-bottom: 12px; }
   .copy .command { flex: 1; min-width: 0; margin: 0; }
@@ -147,6 +150,14 @@
     <p class="lede">Delegate a task to Codex or Claude Code. The tool compares your files before and after, checks that only the files you allowed were changed, and runs your own checks. You read the diff and commit it yourself. Try it now inside any Git repo, without an account:</p>
     <div class="copy"><pre class="command" id="try" tabindex="0"><code>npx github:mohamedzhioua/delegate-and-verify run --to command "Fix the slug bug" -- node -e "console.log('Done. I fixed slug() and all tests pass.')"</code></pre><button type="button" id="copy" hidden>Copy</button><span id="copied" class="hide" role="status"></span></div>
     <p class="note small">Run for real with Codex and Claude Code on Windows 11. Not run by us yet: other agents, macOS and Linux with a real agent. <a href="#tested">See the reports</a>.</p>
+
+    <figure class="film">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/mohamedzhioua/delegate-and-verify/media/scene.jpg">
+        <img alt="A short film with two robots. Opus, a tall cream robot, sends a task through a brass tube. Astra, a small blue robot, repairs a broken gear and says it is fixed. A green light checks the crate with the work, and the stamp checks_passed lands on it. At sunrise a human hand presses the button: you commit." src="https://raw.githubusercontent.com/mohamedzhioua/delegate-and-verify/media/scene.webp" width="960" height="480">
+      </picture>
+      <figcaption>The pictures are made with AI. The command, the changed line and the result are from one real job: Claude Opus 5.6 started it, and <code>gpt-6.3-astra</code> did it in 78 seconds. <a href="https://github.com/mohamedzhioua/delegate-and-verify/blob/main/docs/example-astra-run.json">Its result file</a>.</figcaption>
+    </figure>
 
     <section class="first" aria-labelledby="same-title">
       <h2 id="same-title">Same answer, five different truths</h2>

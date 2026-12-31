@@ -6,7 +6,12 @@ Delegate a coding task to Codex or Claude Code, from your terminal or from insid
 
 It does not ask the agent how it went. It compares your files before and after, checks that only the files you allowed were changed, runs your own checks, and prints one verdict with an exit code.
 
-![A small robot says 'Done! All tests pass.' in a dashed speech bubble marked claim. Beside it, a second robot holds a magnifying glass over a receipt marked proof. It shows 0 changed files, exit code 1 and the stamp no_change.](https://raw.githubusercontent.com/mohamedzhioua/delegate-and-verify/main/docs/assets/hero.svg)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/mohamedzhioua/delegate-and-verify/media/scene.jpg">
+  <img alt="A short film with two robots. Opus, a tall cream robot, sends a task through a brass tube. Astra, a small blue robot, repairs a broken gear and says it is fixed. A green light checks the crate with the work, and the stamp checks_passed lands on it. At sunrise a human hand presses the button: you commit." src="https://raw.githubusercontent.com/mohamedzhioua/delegate-and-verify/media/scene.webp" width="100%">
+</picture>
+
+<sub>The pictures are made with AI. The command, the changed line and the result are from one real job: Claude Opus 5.6 started it, and `gpt-6.3-astra` did it in 78 seconds. [Its result file](docs/example-astra-run.json).</sub>
 
 [![CI](https://github.com/mohamedzhioua/delegate-and-verify/actions/workflows/ci.yml/badge.svg)](https://github.com/mohamedzhioua/delegate-and-verify/actions/workflows/ci.yml)
 ![Node 20 or later](https://img.shields.io/badge/node-20%2B-blue)
@@ -54,6 +59,8 @@ This is the output of a [real run](docs/example-codex-run.json) with codex-cli 0
 You need Node 20 or later, Git 2.31 or later, and the agent you name, installed and signed in. The npm package is not published yet, so `npx` takes the tool from GitHub. That can take up to a minute before the first line appears.
 
 ## Reading the output
+
+![A small robot says 'Done! All tests pass.' in a dashed speech bubble marked claim. Beside it, a second robot holds a magnifying glass over a receipt marked proof. It shows 0 changed files, exit code 1 and the stamp no_change.](https://raw.githubusercontent.com/mohamedzhioua/delegate-and-verify/main/docs/assets/hero.svg)
 
 | Verdict | Meaning | Exit code |
 |---|---|---|
@@ -143,7 +150,7 @@ npx github:mohamedzhioua/delegate-and-verify prove --to command --name "My Agent
 - **The checks run the agent's code as you.** The agent may run in a sandbox. The checks do not: they have your network, files and tokens, before a human read the code. Use a container for work you do not trust.
 - **`--allow` finds, it does not block.** A file outside the list is reported after the job, not prevented.
 - **It cannot see** changes in files that were already ignored, files outside the repo, a change that was undone, an edit of the same size with the old file time put back, or a change of line endings that Git converts anyway. New ignored files are listed, but not compared with `--allow`. Submodules, nested repos and files Git was told to stop watching are named as "not inspected".
-- **Stopping an agent** also stops its child processes, but a process that the agent detached on purpose can stay open.
+- **Stopping an agent** also stops its child processes, but a process that the agent detached on purpose can stay open. On Windows, so can a program that starts in the very moment of the stop. The tool does not search for it, because a search could stop a program of yours.
 - It works on your current files. Do not edit the repo while a job runs, because your edits would count as the agent's. Sparse checkouts are refused for now.
 
 ## Privacy, and what it starts
