@@ -109,11 +109,23 @@ Exit code 2 means that the command had a mistake, or that the tool cannot handle
 - **Your unfinished work is safe to have.** The saved patch holds only what this job changed.
 - **"Failed before, passes now"** is the strongest line. Each check runs before the job too. If all of them passed before, the output says that on their own they do not show that the change works. Then look in the patch for a test that fails without it.
 - **The strongest proof:** write the failing test yourself, then delegate the fix and leave the tests out of `--allow`. If the agent changes the test, the job ends as `out_of_scope`.
-- **"Look at these first"** appears when the agent changed test files or check settings, because a green check means less when the test was edited.
+- **"Look at these first"** appears when the agent changed test files or check settings, because a green check means less when the test was edited. It says if a test is new, changed or deleted.
 - **"Changed while the checks ran"** appears when your checks wrote files. They are not in the patch and do not change the verdict.
 - **Every job is saved** in a folder outside your repo: `result.json` for scripts and, as far as the job got, the patch, the agent's report and the log of every check.
 
 The [web page](https://mohamedzhioua.github.io/delegate-and-verify/) shows five jobs where the agent gives the same answer and the truth is different each time.
+
+## A second opinion
+
+Let another agent read a finished job. `<run folder>` is the folder after `Saved in`:
+
+```bash
+npx delegate-and-verify run --review <run folder> --to claude
+```
+
+It gets the task and the patch, and looks for mistakes, missing parts and weak tests. It does not see the first agent's report, the verdict or the check results, because [a fresh reviewer](https://code.claude.com/docs/en/best-practices) should not know the reasoning behind the change. If it changes a file, the verdict is `out_of_scope`. You can name the same agent again, but another one may see other things.
+
+**A review is a claim too.** The tool does not judge the findings: `answered` means that there is an answer, not that the change is good. Read each finding against the patch.
 
 ## Which agent can do the work
 
@@ -197,6 +209,7 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
 | `run ... --check "npm test" --check "npm run lint"` | Commands that must exit 0 after the job |
 | `run ... --read-only "Why does the login test fail?"` | A question. Any changed file is a problem |
 | `run --continue <run folder> "<correction>"` | Go on in the session of an earlier job, with Codex or Claude Code. It gets its own verdict and its own patch |
+| `run --review <run folder> --to claude` | [A second opinion](#a-second-opinion) on an earlier job, from the agent you name |
 | `run ... --timeout 30m` | Stop the agent after this time (default 60m) |
 | `run --to <name> ...` | The same with an agent that we have not run. [The names](#which-agent-can-do-the-work) |
 | `tools` | The built-in agents, what is installed here, how each was tested, and the risk of those we have not run |

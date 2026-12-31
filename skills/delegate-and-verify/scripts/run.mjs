@@ -25,6 +25,9 @@ export function exitCodeFor(verdict) {
   return verdict === 'unverified' ? 3 : 1;
 }
 
+// The first lines of the rules that the tool adds to a task.
+const RULES = '\n\n---\nRules for this job:\n';
+
 function footer({ readOnly, allow, checks }) {
   const rules = ['If the repo has an AGENTS.md or CLAUDE.md, read it first and follow it for this job.'];
   if (readOnly) rules.push('Do not change any file. Answer in your final message.');
@@ -34,19 +37,26 @@ function footer({ readOnly, allow, checks }) {
     rules.push('End with a short report: what you changed, and anything you could not do.');
   }
   rules.push('Do not stage, commit, switch branch, stash, or change Git settings or hooks.');
-  return `\n\n---\nRules for this job:\n${rules.map((r) => `- ${r}`).join('\n')}\n`;
+  return `${RULES}${rules.map((r) => `- ${r}`).join('\n')}\n`;
 }
 
+// The task without those rules. They are always the last part, so a similar line in the task itself stays.
+export function withoutRules(text) {
+  const cut = text.lastIndexOf(RULES);
+  return cut === -1 ? text : text.slice(0, cut);
+}
+
+const TEST_FILE = { added: 'new test: make sure it fails without the change', deleted: 'test deleted' };
 const LOOK_AT_FIRST = [
   [/(^|\/)\.(gitignore|gitattributes)$/, 'Git rules changed: files may be hidden from this report'],
-  [/(^|\/)(tests?|__tests__|specs?|__snapshots__)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|_test\.(go|py|rb|exs)$|(^|\/)conftest\.py$/i, 'test file changed: a green check may mean less'],
+  [/(^|\/)(tests?|__tests__|specs?|__snapshots__)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|_test\.(go|py|rb|exs)$|(^|\/)conftest\.py$/i, ({ change }) => TEST_FILE[change] ?? 'existing test changed: a green check may mean less'],
   [/(^|\/)(package\.json|Makefile|justfile|pyproject\.toml|tox\.ini|setup\.cfg|Cargo\.toml|[^/]*(jest|vitest|playwright|eslint|babel|tsconfig)[^/]*)$|^\.github\//i, 'check settings may have changed'],
 ];
 
 export function lookAtFirst(files) {
   const found = [];
   for (const [pattern, why] of LOOK_AT_FIRST) {
-    for (const { path } of files) if (pattern.test(path) && !found.some((f) => f.path === path)) found.push({ path, why });
+    for (const file of files) if (pattern.test(file.path) && !found.some((f) => f.path === file.path)) found.push({ path: file.path, why: typeof why === 'function' ? why(file) : why });
   }
   return found;
 }
@@ -64,10 +74,14 @@ function realPath(path) {
   }
 }
 
+function isInside(path, folder) {
+  const way = relative(realPath(folder), realPath(path));
+  return way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
+
 // Files of this tool inside the repo would count as the agent's work.
 function checkOutside(out, top) {
-  const path = relative(realPath(top), realPath(out ?? HOME));
-  if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) return;
+  if (!isInside(out ?? HOME, top)) return;
   throw new UsageError(out ? '--out must be a folder outside the repo, or its files would count as changes.' : 'The temporary folder of this computer is inside the repo. Use --out with a folder outside the repo.');
 }
 
@@ -142,7 +156,7 @@ export async function runJob(options) {
   const {
     adapter, brief, cwd = process.cwd(), allow: allowInput = null, checks = [], readOnly = false, baseline = true, withFooter = true,
     timeoutMs = 60 * 60_000, silenceMs = adapter.plainText ? 0 : 10 * 60_000, checkTimeoutMs = 15 * 60_000, lingerMs,
-    model, effort, session = null, out, signal, log = () => {},
+    model, effort, session = null, reviews = null, out, signal, log = () => {},
   } = options;
 
   if (process.env[MARKER]) throw new UsageError('This is already inside a delegated job. A delegated agent may not delegate again.');
@@ -153,6 +167,7 @@ export async function runJob(options) {
   const repo = await openRepo(cwd);
   const allow = readOnly ? [] : allowInput?.length ? allowInput.map(toPattern) : null;
   checkOutside(out, repo.top);
+  if (reviews && out && isInside(out, reviews)) throw new UsageError('--out must not be inside the folder of the job that is reviewed.');
   const { isMine, unlock } = lock(repo.top, timeoutMs + 2 * checks.length * checkTimeoutMs + 10 * 60_000);
   let runDir;
   try {
@@ -176,7 +191,7 @@ export async function runJob(options) {
     const result = {
       schema: SCHEMA, verdict: null, problems, startedAt: new Date().toISOString(), seconds: 0,
       agent: { id: adapter.id, name: adapter.name, model: model ?? null, effort: effort ?? null, session: null, pid: null, exitCode: null, ended: null, seconds: 0, usage: null },
-      scope: allow, readOnly, folder: cwd, continues: session, files: [], outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
+      scope: allow, readOnly, folder: cwd, continues: session, reviews, files: [], outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
     };
     const startedAt = Date.now();
     const finish = () => {

@@ -209,7 +209,7 @@ Last lines from the agent
         <tbody>
 <!-- evidence -->
           <tr><td>Claude Code</td><td>2.1.358 (Claude Code)</td><td>sonnet, low</td><td>Windows 11</td><td>2026-12-31</td><td>5 of 5</td><td>12 s</td><td><a href="https://github.com/mohamedzhioua/delegate-and-verify/blob/main/evidence/claude-win32.json">report</a></td></tr>
-          <tr><td>OpenAI Codex CLI</td><td>codex-cli 0.179.0</td><td>gpt-6-luna, low</td><td>Windows 11</td><td>2026-12-31</td><td>5 of 5</td><td>102 s</td><td><a href="https://github.com/mohamedzhioua/delegate-and-verify/blob/main/evidence/codex-win32.json">report</a></td></tr>
+          <tr><td>OpenAI Codex CLI</td><td>codex-cli 0.179.0</td><td>gpt-6-luna, low</td><td>Windows 11</td><td>2026-12-31</td><td>5 of 5</td><td>147 s</td><td><a href="https://github.com/mohamedzhioua/delegate-and-verify/blob/main/evidence/codex-win32.json">report</a></td></tr>
 <!-- /evidence -->
         </tbody>
       </table>
@@ -263,14 +263,14 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
   "label": "It changed the wrong thing",
   "verdict": "checks_failed",
   "exit": 1,
-  "output": "Verdict: checks_failed\n  - \"npm test\" ended with exit code 1.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, still fails (exit 1, 4.3 s, 34 lines of output)"
+  "output": "Verdict: checks_failed\n  - \"npm test\" ended with exit code 1.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, still fails (exit 1, 6 s, 34 lines of output)"
  },
  {
   "did": "editTheTest",
   "label": "It changed the test",
   "verdict": "out_of_scope",
   "exit": 1,
-  "output": "Verdict: out_of_scope\n  - 1 file(s) changed outside --allow.\n\nChanged 1 file(s), allowed: src/**\n  modified  test/slug.test.js   \u003c- outside the allowed files\n\nChecks\n  npm test: not run after the job\n\nLook at these first\n  test/slug.test.js: test file changed: a green check may mean less\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
+  "output": "Verdict: out_of_scope\n  - 1 file(s) changed outside --allow.\n\nChanged 1 file(s), allowed: src/**\n  modified  test/slug.test.js   \u003c- outside the allowed files\n\nChecks\n  npm test: not run after the job\n\nLook at these first\n  test/slug.test.js: existing test changed: a green check may mean less\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
  },
  {
   "did": "commit",
@@ -284,7 +284,7 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
   "label": "It fixed the bug",
   "verdict": "checks_passed",
   "exit": 0,
-  "output": "Verdict: checks_passed\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, passes now (exit 0, 2.5 s, 13 lines of output)\n\nProves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff."
+  "output": "Verdict: checks_passed\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, passes now (exit 0, 4.7 s, 13 lines of output)\n\nProves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff."
  }
 ]
 </script>

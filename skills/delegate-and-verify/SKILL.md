@@ -89,8 +89,9 @@ New ignored files, and files changed while the checks ran, are not in it: the ou
 2. Compare it with the task: is anything missing, and is anything there that nobody asked for?
 3. Look for made-up results, errors that are caught and hidden, and calls to functions that do not exist.
 
-For a second opinion on the patch, start another agent with `--read-only`. Give it the task and `patch.diff`, not the writer's
-report. Ask for file, line and the code that supports each finding.
+If the user wants a second opinion on the job: `node "<skill>/scripts/cli.mjs" run --review <run folder> --to <agent>`, started like
+any job (step 2). That agent gets the task and the patch, not the report. Its findings are claims too: check each one against the
+patch and the code before you pass it on or act on it.
 
 ## 5. Decide
 
