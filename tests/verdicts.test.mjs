@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { commandAdapter } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
 import { runJob } from '../skills/delegate-and-verify/scripts/run.mjs';
-import { CHECK, FAKE, folder, git, isAlive, job, makeRepo, patch, paths } from './helpers.mjs';
+import { CHECK, FAKE, folder, git, job, makeRepo, patch, paths } from './helpers.mjs';
 
 describe('verdicts', { concurrency: 6 }, () => {
   it('checks_passed: a red check turns green, and only this job is in the patch', async () => {
@@ -43,11 +43,16 @@ describe('verdicts', { concurrency: 6 }, () => {
   });
 
   it('stalled: a silent agent and its child process are both stopped', async () => {
-    const pids = join(folder(), 'pids');
-    const r = await job(makeRepo(), ['hang', pids], { silenceMs: 1500 });
+    const signs = join(folder(), 'signs');
+    const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+    const r = await job(makeRepo(), ['hang', signs], { silenceMs: 3000 });
     assert.equal(r.verdict, 'stalled');
-    await new Promise((done) => setTimeout(done, 500));
-    for (const pid of readFileSync(pids, 'utf8').split(' ')) assert.equal(isAlive(Number(pid)), false, `process ${pid} is still running`);
+    await wait(500);
+    const seen = readFileSync(signs, 'utf8');
+    assert.match(seen, /a/);
+    assert.match(seen, /c/);
+    await wait(1000);
+    assert.equal(readFileSync(signs, 'utf8').slice(seen.length), '', 'still running (a: the agent, c: its child process)');
   });
 
   it('timed_out: the time limit stops the agent', async () => {

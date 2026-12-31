@@ -44,5 +44,4 @@ export const CHECK = 'node check.cjs';
 export const job = (cwd, fake, options = {}) => runJob({ adapter: agent(...fake), brief: 'do it', cwd, out: join(folder(), 'run'), ...options });
 export const paths = (r) => r.files.map((f) => f.path).sort();
 export const patch = (r) => readFileSync(r.paths.patch, 'utf8');
-export const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 export const refused = (promise, pattern) => assert.rejects(promise, (e) => e instanceof UsageError && pattern.test(e.message));

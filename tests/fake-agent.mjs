@@ -25,10 +25,10 @@ const behaviours = {
   hide() { appendFileSync('.gitignore', 'secret.txt\n'); write('secret.txt', 'x'); },
   fail() { console.error('no credits left'); process.exitCode = 7; },
   hang() {
-    const child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'inherit' });
-    writeFileSync(args[0], `${process.pid} ${child.pid}`);
+    // Both write a sign of life, so a test can see if one of them goes on after the stop.
+    spawn(process.execPath, ['-e', "setInterval(() => require('fs').appendFileSync(process.argv[1], 'c'), 50)", args[0]], { stdio: 'inherit', detached: process.platform === 'win32' }); // else Windows ends it with its parent
     console.log('started');
-    sleep();
+    setInterval(() => appendFileSync(args[0], 'a'), 50);
   },
   leaveChild() {
     write('src/new.txt', 'x');
