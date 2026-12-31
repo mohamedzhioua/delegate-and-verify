@@ -2,6 +2,14 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- `--to` for 20 agents that we have not run: GitHub Copilot CLI, OpenCode, Gemini CLI, Google Antigravity CLI, Grok Build, Devin CLI, Aider, Cline CLI, Goose, Qwen Code, Kimi Code, Mistral Vibe, Amp, Factory Droid, Qoder CLI, TRAE CLI, Command Code, MiniMax Code, Muse Code and Pi. Each start command is written from the maker's own documentation, read on 2026-12-31. Before the start, the tool prints the command, its risk and the link.
+- `tools` lists them with their risk and the link, and `prove --to <name>` works with them.
+- `--read-only`, `--model` and `--effort` are refused for an agent when we know no documented option for it.
+
 ## 0.2.1 - 2026-12-31
 
 ### Fixed

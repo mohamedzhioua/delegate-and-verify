@@ -1,44 +1,11 @@
 // The start of an agent, with a fake program on PATH in its place.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { once } from 'node:events';
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { commandAdapter } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
-import { CLI, folder, job, makeRepo, refused } from './helpers.mjs';
-
-// Puts a program with this name on PATH. It writes down how it was started, changes a file unless told not to,
-// and prints the given lines.
-function fake(name, lines, { edits = true } = {}) {
-  const dir = folder();
-  const script = join(dir, 'fake.js');
-  writeFileSync(script, `#!${process.execPath}
-const fs = require('fs');
-const args = process.argv.slice(2);
-if (args.at(-1) === '--version' || args[0] === 'version') { console.log('1.2.3'); process.exit(0); }
-const file = args.map((a) => a.replace(/^@/, '')).find((a) => a.endsWith('brief.md'));
-fs.writeFileSync(${JSON.stringify(join(dir, 'seen.json'))}, JSON.stringify({ args, stdin: fs.readFileSync(0, 'utf8'), brief: file ? fs.readFileSync(file, 'utf8') : null }));
-if (${edits}) fs.writeFileSync('new.txt', 'x');
-console.log(${JSON.stringify(lines.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n'))});
-`);
-  if (process.platform === 'win32') writeFileSync(join(dir, `${name}.cmd`), '@ECHO off\r\n"%_prog%"  "%dp0%\\fake.js" %*\r\n');
-  else { writeFileSync(join(dir, name), readFileSync(script)); chmodSync(join(dir, name), 0o755); }
-  const key = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH');
-  return { dir, env: { ...process.env, [key]: dir + delimiter + process.env[key] }, seen: () => JSON.parse(readFileSync(join(dir, 'seen.json'), 'utf8')) };
-}
-
-// Always with a fake on PATH: a test must never start a real agent.
-async function run(dir, args, { env }) {
-  const child = spawn(process.execPath, [CLI, 'run', '--out', join(folder(), 'run'), ...args], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  let stdout = '';
-  let stderr = '';
-  child.stdout.on('data', (c) => { stdout += c; });
-  child.stderr.on('data', (c) => { stderr += c; });
-  const [status] = await once(child, 'close');
-  const runDir = /^Saved in (.*)$/m.exec(stdout)?.[1];
-  return { status, stdout, stderr, runDir, result: runDir && JSON.parse(readFileSync(join(runDir, 'result.json'), 'utf8')) };
-}
+import { CLI, fake, folder, job, makeRepo, refused, run } from './helpers.mjs';
 
 describe('tools', () => {
   it('tools calls a program installed only when it answers with its version', () => {

@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { platform, release, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { findProgram, watch } from './process.mjs';
-import { runJob } from './run.mjs';
+import { checkKnown, notRunByUs, runJob } from './run.mjs';
 import { cleanEnv } from './snapshot.mjs';
 
 const MEDIAN = `module.exports = (numbers) => {
@@ -72,10 +72,11 @@ const JOBS = [
 ];
 
 export async function prove({ adapter, name, model, effort, out, signal, log }) {
+  checkKnown(adapter, { model, effort });
   let version = '';
   try {
     const program = findProgram(adapter.program);
-    await watch({ file: program.file, args: [...program.args, ...(adapter.versionArgs ?? ['--version'])], env: cleanEnv(), timeoutMs: 15_000, onOut: (c) => { version += c; } });
+    await watch({ file: program.file, args: [...program.args, '--version'], env: cleanEnv(), timeoutMs: 15_000, onOut: (c) => { version += c; } });
   } catch (error) {
     console.log(`Cannot start: ${error.message}`);
     return false;
@@ -84,8 +85,11 @@ export async function prove({ adapter, name, model, effort, out, signal, log }) 
     schema: 'delegate-and-verify/prove/1', agent: name ?? adapter.name, adapter: adapter.id, version: version.trim().split(/\r?\n/)[0].replace(/\S*[\\/]\S*/g, '[path]').slice(0, 80),
     model: model ?? 'default', effort: effort ?? 'default', os: `${platform()} ${release()}`, node: process.version, date: new Date().toISOString().slice(0, 10), jobs: [],
   };
-  log(`${JOBS.length} small jobs are running side by side, each in its own temporary repo`);
-  report.jobs = await Promise.all(JOBS.map(async (job) => {
+  const jobs = JOBS.filter((job) => !(job.options.readOnly && adapter.noQuestion));
+  if (jobs.length < JOBS.length) log(`The job with a question is left out: we know no documented way to start ${adapter.name} so that it cannot edit`);
+  if (adapter.docs) log(notRunByUs(adapter, { model, effort, briefPath: '<task file>', runDir: '<run folder>' }));
+  log(`${jobs.length} small jobs are running side by side, each in its own temporary repo`);
+  report.jobs = await Promise.all(jobs.map(async (job) => {
     const dir = makeRepo();
     const line = { job: job.name, expected: job.expected, got: 'error', seconds: 0, ok: false };
     try {
@@ -110,6 +114,6 @@ export async function prove({ adapter, name, model, effort, out, signal, log }) 
   const passed = report.jobs.filter((j) => j.ok).length;
   const file = out ?? resolve(`prove-${(name ?? adapter.id).toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${platform()}.json`);
   writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
-  console.log(`\n${passed} of ${JOBS.length} jobs ended as expected.\nReport: ${file}\nIt holds the name, version, model and effort of the agent, your system, the date, times and verdicts. Read it, then open a pull request that adds it to evidence/.`);
-  return passed === JOBS.length;
+  console.log(`\n${passed} of ${jobs.length} jobs ended as expected.\nReport: ${file}\nIt holds the name, version, model and effort of the agent, your system, the date, times and verdicts. Read it, then open a pull request that adds it to evidence/.`);
+  return passed === jobs.length;
 }

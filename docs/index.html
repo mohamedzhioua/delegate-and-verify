@@ -233,13 +233,14 @@ Last lines from the agent
       <p>Then say it in your own words: "Have Codex fix the slug bug. It may only touch <code>src/</code> and <code>test/</code>. Show me the proof."</p>
       <h3>In your terminal</h3>
       <pre class="command" tabindex="0"><code>npx delegate-and-verify run --to codex "slug() only replaces the first space" --allow "src/**" --check "npm test"</code></pre>
-      <p class="note">For Claude Code, write <code>--to claude</code>. Another agent works with <code>--to command -- &lt;its command&gt;</code> if it can edit files without asking questions. We have not run one yet. The <a href="https://github.com/mohamedzhioua/delegate-and-verify#readme">README</a> has every command, and <code>--help</code> every option.</p>
+      <p class="note">For Claude Code, write <code>--to claude</code>. There are 20 more names, such as <code>--to copilot</code>, with start commands from the makers' documentation. Any other agent works with <code>--to command -- &lt;its command&gt;</code> if it can edit files without asking questions. We have not run any of these yet. The <a href="https://github.com/mohamedzhioua/delegate-and-verify#readme">README</a> has every command, and <code>--help</code> every option.</p>
     </section>
 
     <section class="call" aria-labelledby="help-title">
       <h2 id="help-title">Do you use another agent?</h2>
-      <p>We only have Codex and Claude Code, on Windows. Run the same five jobs with your agent and send the result, good or bad. It uses a temporary repo and your own account, and took us less than two minutes.</p>
-      <pre class="command" tabindex="0"><code>npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief}"</code></pre>
+      <p>We only have Codex and Claude Code, on Windows. For the others we wrote the start commands from the makers' documentation and have not run them. Run the same small jobs with your agent and send the result, good or bad. It uses a temporary repo and your own account, and took us less than two minutes.</p>
+      <pre class="command" tabindex="0"><code>npx delegate-and-verify prove --to copilot
+npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief}"</code></pre>
       <p class="note">The report holds the agent's name and version, the model and effort you gave, your operating system, the Node version, the date, times and verdicts. Read it before you send it. <a href="https://github.com/mohamedzhioua/delegate-and-verify/blob/main/CONTRIBUTING.md">How to send it</a>.</p>
     </section>
   </main>

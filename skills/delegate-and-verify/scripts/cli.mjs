@@ -3,10 +3,19 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { adapters, commandAdapter } from './adapters/index.mjs';
+import { READ_ON } from './adapters/documented.mjs';
 import { findProgram, watch } from './process.mjs';
 import { prove } from './prove.mjs';
 import { exitCodeFor, runJob } from './run.mjs';
 import { UsageError, cleanEnv } from './snapshot.mjs';
+
+// The names in lines of six, for the help text.
+function notRunNames() {
+  const names = Object.values(adapters).filter((a) => a.docs).map((a) => a.id);
+  const rows = [];
+  while (names.length) rows.push(`${' '.repeat(25)}${names.splice(0, 6).join(', ')},`);
+  return rows.join('\n');
+}
 
 const HELP = `delegate-and-verify: give a coding task to any coding agent and get back proof, not a claim.
 
@@ -19,23 +28,25 @@ const HELP = `delegate-and-verify: give a coding task to any coding agent and ge
 
 run: start one job and print one verdict
   --to <name>            codex or claude (run for real by us),
+                         or one that we have not run, started as its maker documents it:
+${notRunNames()}
                          or command (any other agent: put its command after --; {brief} is the task file, {task} the task itself)
   "<task>"               the task as text, or:
   --brief <file>         the task from a file (- reads it from stdin)
   --allow <pattern>      a file, folder or pattern the agent may change, from the repo root; repeat for more
   --check <command>      a command that must exit 0 after the job; repeat for more
-  --read-only            ask a question; any changed file is a problem
+  --read-only            ask a question; any changed file is a problem (refused when we know no way that cannot edit)
   --continue <run folder>  go on in the session of an earlier job (Codex and Claude Code), for a correction
   --cd <folder>          work in this folder (default: here)
   --timeout <time>       stop the agent after this long (default 60m)
   --silence <time>       stop the agent when it prints nothing for this long (default 10m for Codex and Claude Code, off for all others; 0 = off)
   --check-timeout <time> stop one check after this long (default 15m)
   --no-baseline          do not run the checks before the job
-  --model, --effort      passed to the agent
+  --model, --effort      passed to the agent (refused when we know no option for it)
   --out <folder>         where to save the run (default: a new temporary folder)
 
 tools: the supported agents, what is installed here, and how each was tested
-prove: run five small real jobs with one agent in a temporary repo and write a report
+prove: run five small real jobs with one agent in a temporary repo and write a report (four when --read-only is refused)
   --to, --model, --effort, --out <file>, --name <agent name, for "command">
 
 Verdicts (exit code): checks_passed, answered (0); unverified (3);
@@ -124,11 +135,11 @@ async function showTools() {
       const program = findProgram(adapter.program);
       let text = '';
       let errors = '';
-      const end = await watch({ file: program.file, args: [...program.args, ...(adapter.versionArgs ?? ['--version'])], env: cleanEnv(), timeoutMs: 15_000, onOut: (c) => { text += c; }, onErr: (c) => { errors += c; } });
+      const end = await watch({ file: program.file, args: [...program.args, '--version'], env: cleanEnv(), timeoutMs: 15_000, onOut: (c) => { text += c; }, onErr: (c) => { errors += c; } });
       const line = (text.trim() || errors.trim()).split(/\r?\n/)[0];
       state = end.exitCode === 0 ? `installed (${line || 'no version shown'})` : `found, but asking for its version failed (exit code ${end.exitCode ?? 'none'}${line ? `: ${line}` : ''})`; // VS Code puts a stub named copilot on PATH
     } catch { /* not installed */ }
-    console.log(`${adapter.id.padEnd(8)} ${adapter.name.padEnd(18)} ${state}\n         tested: ${adapter.tested}${adapter.risk ? `\n         risk:   ${adapter.risk}` : ''}`);
+    console.log(`${adapter.id.padEnd(11)} ${adapter.name.padEnd(22)} ${state}\n            tested: ${adapter.tested ?? `not run by us, from the maker's documentation, read on ${READ_ON}`}${adapter.docs ? `\n            risk:   ${adapter.risk}\n            docs:   ${adapter.docs}` : ''}`);
   }
   console.log('\nAny other agent that can edit files without asking works with --to command, too.');
 }

@@ -120,9 +120,50 @@ The [web page](https://mohamedzhioua.github.io/delegate-and-verify/) shows five 
 |---|---|---|
 | OpenAI Codex CLI | `--to codex` | **Yes**, see [below](#what-was-tested) |
 | Claude Code | `--to claude` | **Yes**, see [below](#what-was-tested) |
+| 20 more, in the list below | `--to <name>` | No |
 | Any other agent with a command line | `--to command -- <its command>` | Not yet |
 
-Another agent works if it can edit files without asking questions. Put its own command after `--`. The task goes to its stdin, or `{brief}` becomes the path of a file with the task, or `{task}` the task itself. The proof works the same, because it looks at your files and not at the agent.
+<details>
+<summary><strong>20 agents that we have not run</strong></summary>
+
+We wrote their start commands from the makers' own documentation, read on 2026-12-31. We have not run any of them, so an option can be wrong or out of date. Before the start, the tool prints the whole command, its risk and the link.
+
+| Agent | How | Run by us? | `--read-only` |
+|---|---|---|---|
+| [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference) | `--to copilot` | No | Works |
+| [OpenCode](https://opencode.ai/docs/cli/) | `--to opencode` | No | Refused |
+| [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/cli-reference.md) | `--to gemini` | No | Refused |
+| [Google Antigravity CLI](https://antigravity.google/docs/cli/reference/) | `--to antigravity` | No | Refused |
+| [Grok Build](https://github.com/xai-org/grok-build/blob/2bdd1d6a63/crates/codegen/xai-grok-pager/docs/user-guide/14-headless-mode.md) | `--to grok` | No | Works |
+| [Devin CLI](https://docs.devin.ai/cli/reference/commands) | `--to devin` | No | Works |
+| [Aider](https://aider.chat/docs/scripting.html) | `--to aider` | No | Refused |
+| [Cline CLI](https://docs.cline.bot/cli/cli-reference.md) | `--to cline` | No | Refused |
+| [Goose](https://goose-docs.ai/docs/guides/running-tasks) | `--to goose` | No | Refused |
+| [Qwen Code](https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/headless.md) | `--to qwen` | No | Refused |
+| [Kimi Code](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-command.html) | `--to kimi` | No | Refused |
+| [Mistral Vibe](https://github.com/mistralai/mistral-vibe/blob/main/docs/programmatic-mode.md) | `--to vibe` | No | Refused |
+| [Amp](https://ampcode.com/docs/cli/execute-mode) | `--to amp` | No | Refused |
+| [Factory Droid](https://docs.factory.com/droid-exec/overview.md) | `--to droid` | No | Works |
+| [Qoder CLI](https://docs.qoder.com/cli/run-in-scripts.md) | `--to qoder` | No | Refused |
+| [TRAE CLI](https://docs.trae.cn/cli_non-interactive-execution.md) | `--to trae` | No | Refused |
+| [Command Code](https://commandcode.ai/docs/headless) | `--to commandcode` | No | Refused |
+| [MiniMax Code](https://agent.minimax.io/docs/cli/automation.md) | `--to minimax` | No | Refused |
+| [Muse Code](https://dev.meta.ai/docs/muse-code/extending.md) | `--to muse` | No | Works |
+| [Pi](https://docs.earendil.com/pi/latest/cli) | `--to pi` | No | Works |
+
+- **Which mode:** the mildest one we found in which the agent can edit files without asking. Some of them can also run commands. `tools` shows the risk of each.
+- **`--read-only`** is refused where we know no documented way to start the agent so that it cannot edit.
+- **`--model` and `--effort`** are refused where we know no option for them. Set them in the agent itself.
+- **Trusted folders:** Qoder edits only in a folder that you have trusted in it. Cline refuses such a job in a folder that is not on its trusted list, unless you set `CLINE_TRUST_WORKSPACE=1`.
+- **Goose:** if you chose another permission mode, set `GOOSE_MODE=auto`.
+- **Aider and Command Code** can leave their own files in the repo (`.aider*`, `.commandcode/`). They count as changes, unless Git ignores them.
+- **Muse Code on Windows:** its installer adds a script that this tool can probably not start.
+
+Do you have one of them? `npx delegate-and-verify prove --to <name>` runs five small jobs and writes a report, or four where `--read-only` is refused. [Please send it](CONTRIBUTING.md), good or bad.
+
+</details>
+
+Any other agent works if it can edit files without asking questions. Put its own command after `--`. The task goes to its stdin, or `{brief}` becomes the path of a file with the task, or `{task}` the task itself. The proof works the same, because it looks at your files and not at the agent.
 
 ## What was tested
 
@@ -156,7 +197,8 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
 | `run ... --read-only "Why does the login test fail?"` | A question. Any changed file is a problem |
 | `run --continue <run folder> "<correction>"` | Go on in the session of an earlier job, with Codex or Claude Code. It gets its own verdict and its own patch |
 | `run ... --timeout 30m` | Stop the agent after this time (default 60m) |
-| `tools` | The built-in agents, what is installed here, and how each was tested |
+| `run --to <name> ...` | The same with an agent that we have not run. [The names](#which-agent-can-do-the-work) |
+| `tools` | The built-in agents, what is installed here, how each was tested, and the risk of those we have not run |
 | `prove --to codex` | Five small real jobs with one agent, and a report |
 
 `--help` shows every option.
@@ -182,7 +224,8 @@ It starts Git, the agent you name, your checks through your shell and, on Window
 
 - **Codex** runs in its `workspace-write` sandbox and asks no approval questions.
 - **Claude Code** gets file tools only, no shell, and does not load your user, project or local settings. Settings managed by an organisation still apply.
-- **Any other agent** runs with the options that you give it, and with its own sandbox or none. The tool does not see what it does outside the repo.
+- **The agents that we have not run** start with options from their makers' documentation, so that they edit without asking. Some can also run commands, and not all have a sandbox. The tool prints the command and its risk first.
+- **Any other agent** (`--to command`) runs with the options that you give it, and with its own sandbox or none. The tool does not see what it does outside the repo.
 
 The tool itself never commits, and `run` keeps its own files outside your repo. The agent and your checks write to it. So does `prove`, which puts its report in the folder you are in, and Git LFS may write to `.git/lfs`.
 

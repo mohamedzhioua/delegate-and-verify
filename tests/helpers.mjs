@@ -1,9 +1,10 @@
 // Shared by the test files. Every test gets its own copy of a small repo.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { commandAdapter } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
@@ -51,3 +52,38 @@ export const job = (cwd, fake, options = {}) => runJob({ adapter: agent(...fake)
 export const paths = (r) => r.files.map((f) => f.path).sort();
 export const patch = (r) => readFileSync(r.paths.patch, 'utf8');
 export const refused = (promise, pattern) => assert.rejects(promise, (e) => e instanceof UsageError && pattern.test(e.message));
+
+// Puts a program with this name on PATH. It writes down how it was started, changes a file unless told not to,
+// prints the given lines, and ends with the given exit code.
+export function fake(name, lines, { edits = true, exit = 0 } = {}) {
+  const dir = folder();
+  const script = join(dir, 'fake.js');
+  writeFileSync(script, `#!${process.execPath}
+const fs = require('fs');
+const args = process.argv.slice(2);
+if (args.at(-1) === '--version') { console.log('1.2.3'); process.exit(0); }
+const file = args.find((a) => a.endsWith('brief.md'));
+fs.writeFileSync(${JSON.stringify(join(dir, 'seen.json'))}, JSON.stringify({ args, stdin: fs.readFileSync(0, 'utf8'), brief: file ? fs.readFileSync(file, 'utf8') : null }));
+if (${edits}) fs.writeFileSync('new.txt', 'x');
+console.log(${JSON.stringify(lines.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n'))});
+process.exitCode = ${exit};
+`);
+  if (process.platform === 'win32') writeFileSync(join(dir, `${name}.cmd`), '@ECHO off\r\n"%_prog%"  "%dp0%\\fake.js" %*\r\n');
+  else { writeFileSync(join(dir, name), readFileSync(script)); chmodSync(join(dir, name), 0o755); }
+  const key = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH');
+  return { dir, env: { ...process.env, [key]: dir + delimiter + process.env[key] }, seen: () => JSON.parse(readFileSync(join(dir, 'seen.json'), 'utf8')) };
+}
+
+// Always with a fake on PATH: a test must never start a real agent.
+export async function run(dir, args, { env }, input = '') {
+  const child = spawn(process.execPath, [CLI, 'run', '--out', join(folder(), 'run'), ...args], { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  child.stdin.on('error', () => { /* a refused command ends before it reads */ });
+  child.stdin.end(input);
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (c) => { stdout += c; });
+  child.stderr.on('data', (c) => { stderr += c; });
+  const [status] = await once(child, 'close');
+  const runDir = /^Saved in (.*)$/m.exec(stdout)?.[1];
+  return { status, stdout, stderr, runDir, result: runDir && JSON.parse(readFileSync(join(runDir, 'result.json'), 'utf8')) };
+}

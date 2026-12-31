@@ -123,20 +123,32 @@ function describe(before, after) {
   return ok ? 'failed before, passes now' : 'failed before, still fails';
 }
 
+// Refused before anything starts: we do not guess an option.
+export function checkKnown(adapter, { readOnly, model, effort }) {
+  if (readOnly && adapter.noQuestion) throw new UsageError(`We know no documented way to start ${adapter.name} so that it cannot edit, so --read-only is refused. Ask another agent.`);
+  if (model && adapter.noModel) throw new UsageError(`We know no model option for ${adapter.name}, so --model is refused. Set the model in the agent itself.`);
+  if (effort && adapter.noEffort) throw new UsageError(`We know no effort option for ${adapter.name}, so --effort is refused. Set it in the agent itself.`);
+}
+
+// Shown before an agent starts that we have not run.
+export function notRunByUs(adapter, job) {
+  const line = [adapter.program, ...adapter.args({ ...job, task: '<the task>' })].map((part) => (/\s/.test(part) ? `"${part}"` : part)).join(' ');
+  return `We have not run ${adapter.name}. This command comes from its maker's documentation:\n  ${line}\n  Risk: ${adapter.risk}\n  Docs: ${adapter.docs}`;
+}
+
 const tail = (text, count = 20) => text.trimEnd().split(/\r?\n/).slice(-count).join('\n');
 
 export async function runJob(options) {
   const {
     adapter, brief, cwd = process.cwd(), allow: allowInput = null, checks = [], readOnly = false, baseline = true, withFooter = true,
-    timeoutMs = 60 * 60_000, silenceMs = adapter.plainText || adapter.preset ? 0 : 10 * 60_000, checkTimeoutMs = 15 * 60_000, lingerMs,
+    timeoutMs = 60 * 60_000, silenceMs = adapter.plainText ? 0 : 10 * 60_000, checkTimeoutMs = 15 * 60_000, lingerMs,
     model, effort, session = null, out, signal, log = () => {},
   } = options;
 
   if (process.env[MARKER]) throw new UsageError('This is already inside a delegated job. A delegated agent may not delegate again.');
   if (!brief?.trim()) throw new UsageError('The task is empty. Give it as text, or as a file with --brief.');
   if (readOnly && (allowInput?.length || checks.length)) throw new UsageError('--read-only allows no change, so --allow and --check do not apply.');
-  if (model && adapter.noModel) throw new UsageError(`We know no model option for ${adapter.name}. Set the model in the tool itself.`);
-  if (effort && adapter.noEffort) throw new UsageError(`We know no effort option for ${adapter.name}. Set it in the tool itself.`);
+  checkKnown(adapter, { readOnly, model, effort });
   if (checks.some((c) => !c.trim())) throw new UsageError('A --check is empty, so it would prove nothing.');
   const repo = await openRepo(cwd);
   const allow = readOnly ? [] : allowInput?.length ? allowInput.map(toPattern) : null;
@@ -213,12 +225,12 @@ export async function runJob(options) {
     const stderr = createWriteStream(paths.stderr);
     const env = { ...cleanEnv(), [MARKER]: '1' };
     for (const name of adapter.dropEnv ?? []) delete env[name];
-    const args = adapter.args({ readOnly, model, effort, session, cwd, task: text, briefPath: paths.brief, briefDir: runDir });
-    if (adapter.preset) log(`We have not run ${adapter.name} ourselves. ${adapter.risk}\n  ${[adapter.program, ...args].join(' ')}`);
+    const start = { readOnly, model, effort, session, task: text, briefPath: paths.brief, runDir };
+    if (adapter.docs) log(notRunByUs(adapter, start));
     log(`${adapter.name} is working`);
     let nextNote = 30;
     const r = await watch({
-      file: program.file, args: [...program.args, ...args],
+      file: program.file, args: [...program.args, ...adapter.args(start)],
       cwd, env, input: adapter.takesBriefFile ? '' : text, timeoutMs, silenceMs, lingerMs, signal,
       isBusy: reader?.isBusy, isDone: () => reader?.seen.done,
       onOut: (chunk) => { events.write(chunk); if (!reader) output = (output + chunk).slice(-64 * 1024); },
@@ -238,7 +250,7 @@ export async function runJob(options) {
     else if (r.ended === 'stalled') problem('stalled', `The agent printed nothing for ${Math.round(silenceMs / 1000)} s and was stopped (--silence).`);
     else if (seen.error) problem('agent_failed', seen.error);
     else if (r.ended === 'exit' && r.exitCode !== 0) problem('agent_failed', `The agent ended with exit code ${r.exitCode}. ${tail(errors || output, 5)}`.trim());
-    else if (!seen.done && !adapter.endsWithExit) problem('agent_failed', 'The agent ended without its final message.');
+    else if (!seen.done) problem('agent_failed', 'The agent ended without its final message.');
     else if (readOnly && !seen.answer.trim()) problem('agent_failed', 'The agent ended without an answer.');
     if (problems.length) result.lastLines = tail(errors.trim() ? errors : seen.answer || output);
     if (r.startError) return finish();
