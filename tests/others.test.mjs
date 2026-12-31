@@ -110,7 +110,7 @@ describe('agents we have not run', { concurrency: 4 }, () => {
   it('says which part of a start command is a risk, and that we have not run it', () => {
     assert.deepEqual(Object.keys(others), Object.keys(EXPECTED));
     for (const a of Object.values(others)) {
-      assert.match(a.tested, /^not run by us\./);
+      assert.match(a.tested, /^not run by us/);
       assert.ok(a.risk, `${a.id} needs a risk text`);
       for (const flag of a.args({ briefPath: '', briefDir: '', cwd: '' }).filter((x) => /yolo|smart|force|yes-always|auto-approve|allow-all|disable-approval|auto-resolve|trust/.test(x))) assert.ok(a.risk.includes(flag), `${a.id}: the risk text does not name ${flag}`);
     }

@@ -17,7 +17,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Added
 
-- `--to` for seven more agents: GitHub Copilot CLI, Cursor Agent, Devin CLI, MiniMax Code, Muse Code, Pi and Z.AI ZCode. We have not run them. The start commands come from delegate-skills by amElnagdy (MIT), and the tool prints the command and its risk before it starts.
+- `--to` for seven more agents: GitHub Copilot CLI, Cursor Agent, Devin CLI, MiniMax Code, Muse Code, Pi and Z.AI ZCode. We have not run them. The tool prints the command and its risk before it starts.
 - `tools` also names 13 agents that have no `--to` name yet, says why, and prints a line to try for most of them.
 - `--continue <run folder>`: go on in the session of an earlier Codex or Claude Code job, for a correction. Tried for real with both.
 - `{task}` in a `--to command` line puts the task itself into an argument, for agents that take it only there.

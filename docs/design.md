@@ -25,7 +25,7 @@ The same thing works from inside Claude Code or Codex through one Agent Skill.
 
 - `--to codex` and `--to claude`: built-in adapters, run for real by us.
 - `--to copilot`, `cursor`, `devin`, `mcode`, `muse`, `pi`, `zcode`: in `adapters/others.mjs`, not run by us. An agent gets a name there only if
-  delegate-skills has a live edit on record, the task goes by stdin or file, and it works in the folder it is started in.
+  we know of a real edit with that command, the task goes by stdin or file, and it works in the folder it is started in.
 - `--to command -- <any command>`: any other tool. The brief goes to stdin, or to a file whose path replaces
   `{brief}`. The proof works the same, because it looks at the files and not at the tool. This
   covers every agent, without claiming we tested it.

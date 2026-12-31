@@ -129,7 +129,7 @@ The [web page](https://mohamedzhioua.github.io/delegate-and-verify/) shows five 
 | Pi | `--to pi` | No |
 | Z.AI ZCode | `--to zcode` | No |
 
-For the seven agents that we have not run, the start command comes from [delegate-skills](https://github.com/amElnagdy/delegate-skills), which has a real run of each one on record. Our tests only check that we start that command and can read its answer. Most of them work without asking you, so the tool prints the full command and its risk before it starts.
+For the seven agents that we have not run, our tests use a stand-in program. They check the start command and the reading of the answer, not the agent itself. Most of them work without asking you, so the tool prints the full command and its risk before it starts.
 
 `tools` also knows Google Antigravity, Aider, Cline, CodeNeter, Command Code, Grok Build, Kimi Code, Oh My Pi, OpenCode, Qoder CLI, TRAE CLI, Mistral Vibe and Warp. They have no `--to` name yet. It says why, and for most of them it prints a line you can try with `--to command`.
 
@@ -197,14 +197,10 @@ It starts Git, the agent you name, your checks through your shell and, on Window
 
 The tool itself never commits, and `run` keeps its own files outside your repo. The agent and your checks write to it. So does `prove`, which puts its report in the folder you are in, and Git LFS may write to `.git/lfs`.
 
-## Thanks
-
-The idea comes from [delegate-skills](https://github.com/amElnagdy/delegate-skills) by amElnagdy (MIT). It starts 22 CLIs, has run most of them, and says how. Our start commands for agents that we have not run come from there ([notice](skills/delegate-and-verify/THIRD-PARTY-NOTICES.md)), so use it if you need one of those today. Here, the tool itself records what changed, compares it with an allowed list, runs your checks and returns an exit code.
-
 ## Contribute
 
 The most useful thing is a [`prove` report](CONTRIBUTING.md) from an agent or a system we do not have. A [wrong verdict](https://github.com/mohamedzhioua/delegate-and-verify/issues/new?template=wrong-verdict.yml) is the most useful bug report. For a trick that gets a good verdict it does not deserve, see [SECURITY.md](SECURITY.md).
 
-`npm test` runs everything. There are no dependencies. [How it works inside](docs/design.md) · [Changelog](CHANGELOG.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+`npm test` runs everything. There are no dependencies. [How it works inside](docs/design.md) · [Changelog](CHANGELOG.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Third-party notices](skills/delegate-and-verify/THIRD-PARTY-NOTICES.md)
 
 Built by [Mohamed Zhioua](https://www.mohamedzhioua.com). MIT, see [LICENSE](LICENSE).
