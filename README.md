@@ -81,9 +81,9 @@ In Claude Code:
 
 > Have Codex fix the slug bug. It may only touch `src/` and `test/`. Show me the proof.
 
-In Codex, also say that the other agent may see your code. Without that, Codex can refuse to start it:
+In Codex, name the skill, because Codex 0.179 shows its model only the names of skills and not what they are for. Also say that the other agent may see your code. Without that, Codex can refuse to start it:
 
-> Have Claude fix the slug bug. You may share the files of this repo with Claude.
+> $delegate-and-verify Have Claude fix the slug bug. You may share the files of this repo with Claude.
 
 ## Reading the output
 
@@ -116,30 +116,13 @@ The [web page](https://mohamedzhioua.github.io/delegate-and-verify/) shows five 
 
 ## Which agent can do the work
 
-- **Codex and Claude Code:** we have [run both](#what-was-tested).
-- **Copilot CLI, Cursor Agent, Devin CLI, MiniMax Code, Muse Code, Pi and ZCode:** they have a start command, but we have not run them.
-- **Any other agent with a command line:** `--to command -- <its command>`, if it can edit files without asking questions. We have not run one.
-
-<details>
-<summary>All agents and their options</summary>
-
 | Agent | How | Run by us? |
 |---|---|---|
 | OpenAI Codex CLI | `--to codex` | **Yes**, see [below](#what-was-tested) |
 | Claude Code | `--to claude` | **Yes**, see [below](#what-was-tested) |
-| GitHub Copilot CLI | `--to copilot` | No |
-| Cursor Agent | `--to cursor` | No |
-| Devin CLI | `--to devin` | No |
-| MiniMax Code | `--to mcode` | No |
-| Muse Code | `--to muse` | No |
-| Pi | `--to pi` | No |
-| Z.AI ZCode | `--to zcode` | No |
+| Any other agent with a command line | `--to command -- <its command>` | Not yet |
 
-For the seven agents that we have not run, our tests use a stand-in program. They check the start command and the reading of the answer, not the agent itself. Most of them work without asking you, so the tool prints the full command and its risk before it starts.
-
-`tools` also knows Google Antigravity, Aider, Cline, CodeNeter, Command Code, Grok Build, Kimi Code, Oh My Pi, OpenCode, Qoder CLI, TRAE CLI, Mistral Vibe and Warp. They have no `--to` name yet. It says why, and for most of them it prints a line you can try with `--to command`.
-
-</details>
+Another agent works if it can edit files without asking questions. Put its own command after `--`. The task goes to its stdin, or `{brief}` becomes the path of a file with the task, or `{task}` the task itself. The proof works the same, because it looks at your files and not at the agent.
 
 ## What was tested
 
@@ -173,7 +156,7 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
 | `run ... --read-only "Why does the login test fail?"` | A question. Any changed file is a problem |
 | `run --continue <run folder> "<correction>"` | Go on in the session of an earlier job, with Codex or Claude Code. It gets its own verdict and its own patch |
 | `run ... --timeout 30m` | Stop the agent after this time (default 60m) |
-| `tools` | The 22 agents we know, who has run each one, its risk, and which of the first nine are installed here |
+| `tools` | The built-in agents, what is installed here, and how each was tested |
 | `prove --to codex` | Five small real jobs with one agent, and a report |
 
 `--help` shows every option.
@@ -199,7 +182,7 @@ It starts Git, the agent you name, your checks through your shell and, on Window
 
 - **Codex** runs in its `workspace-write` sandbox and asks no approval questions.
 - **Claude Code** gets file tools only, no shell, and does not load your user, project or local settings. Settings managed by an organisation still apply.
-- **The seven agents that we have not run** get the options that stop them from asking you. Most of them have no sandbox, so they can run commands and write outside the repo, and the tool does not see that. `tools` shows the risk of each one.
+- **Any other agent** runs with the options that you give it, and with its own sandbox or none. The tool does not see what it does outside the repo.
 
 The tool itself never commits, and `run` keeps its own files outside your repo. The agent and your checks write to it. So does `prove`, which puts its report in the folder you are in, and Git LFS may write to `.git/lfs`.
 
@@ -207,6 +190,6 @@ The tool itself never commits, and `run` keeps its own files outside your repo. 
 
 The most useful thing is a [`prove` report](CONTRIBUTING.md) from an agent or a system we do not have. A [wrong verdict](https://github.com/mohamedzhioua/delegate-and-verify/issues/new?template=wrong-verdict.yml) is the most useful bug report. For a trick that gets a good verdict it does not deserve, see [SECURITY.md](SECURITY.md).
 
-`npm test` runs everything. There are no dependencies. [How it works inside](docs/design.md) · [Changelog](CHANGELOG.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Third-party notices](skills/delegate-and-verify/THIRD-PARTY-NOTICES.md)
+`npm test` runs everything. There are no dependencies. [How it works inside](docs/design.md) · [Changelog](CHANGELOG.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
 Built by [Mohamed Zhioua](https://www.mohamedzhioua.com). MIT, see [LICENSE](LICENSE).

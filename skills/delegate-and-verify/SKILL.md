@@ -51,8 +51,8 @@ them. Do not change Git settings to get around it. Say that approval was refused
 The other agent sends the files it reads to its own service. If the approval is refused for that reason, stop and ask the
 user whether this repo may be shared with that agent. Never write that they agreed if they did not say so.
 
-- `--to`: `codex` or `claude`. Also `copilot`, `cursor`, `devin`, `mcode`, `muse`, `pi` and `zcode`: we have not run these, and most work without asking and
-  without a sandbox. Show the user the risk line that `tools` prints, and ask before the first job. `command` is for any other agent, with its command after `--`. `tools` lists all of them and what is installed.
+- `--to`: `codex` or `claude`. `command` is for any other agent, with its own command after `--`: read that agent's help for the option that lets it
+  edit without asking, and ask the user before you use it. `tools` lists what is installed.
 - `--allow`: every file, folder or pattern it may change. Include the test files if it should write tests.
 - `--check`: a command that must exit 0. Give at least one, or the job can only end as `unverified`.
 - A question or a second opinion: `--read-only`, without `--allow` and `--check`.
