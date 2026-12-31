@@ -1,9 +1,8 @@
 import claude from './claude.mjs';
 import codex from './codex.mjs';
-import { others } from './others.mjs';
 
 // To add a tool: copy codex.mjs, change the start command and how its output is read, and add it here.
-export const adapters = { codex, claude, ...others };
+export const adapters = { codex, claude };
 
 // `--to command -- <program> <arguments>`: any other agent. The brief goes to stdin,
 // or to a file whose path replaces {brief}, or into an argument in place of {task}.

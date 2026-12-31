@@ -27,8 +27,6 @@ The agent must be able to edit files without asking questions. Keep the quotes a
 
 An adapter that nobody has run for real is welcome. It must say "not run yet".
 
-Is your agent already in `adapters/others.mjs`? Then a `prove` report is all we need. With it, the agent moves to its own file.
-
 ## Change the code
 
 ```bash
