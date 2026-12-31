@@ -36,6 +36,11 @@ Then say it in your own words:
 
 > Have Codex fix the slug bug. It may only touch `src/` and `test/`. Show me the proof.
 
+Inside Codex, also say that the other agent may see your code. Codex has to start it outside its sandbox, and its
+automatic approval review can refuse without that:
+
+> Have Claude fix the slug bug. You may share the files of this repo with Claude.
+
 **As a command:**
 
 ```bash
@@ -76,9 +81,9 @@ Changed test files are listed first, because a green check means less when the t
 | Claude Code | `--to claude` | Windows 11, Claude Code 2.1.358: 5 of 5 jobs ([report](evidence/claude-win32.json)) |
 | Any other | `--to command -- <its command>` | Not by us |
 
-Using the skill **from inside Claude Code** to hand work to Codex was run for real, from the request to the review. **From
-inside Codex** it has not worked from start to finish yet: Codex must start the job outside its sandbox, and in our tries
-it did not always ask for that.
+The skill was also run for real in both directions on Windows 11, from the request to the review: from Claude Code to
+Codex, and from Codex (`gpt-6.2-sol`) to Claude Code. In our tries a small model in Codex (`gpt-6-luna`) did not get the
+job started.
 
 The proof works with any command, because it looks at your files and not at the agent. We ran only Codex and Claude Code.
 

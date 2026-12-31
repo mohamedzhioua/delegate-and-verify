@@ -48,6 +48,9 @@ justification: "May I start the other agent outside the sandbox? It needs the ne
 Without them the agent is "not found", or Git says that another user owns the folder. Then run the command again with
 them. Do not change Git settings to get around it. Say that approval was refused only if you asked and got a refusal.
 
+The other agent sends the files it reads to its own service. If the approval is refused for that reason, stop and ask the
+user whether this repo may be shared with that agent. Never write that they agreed if they did not say so.
+
 - `--to`: `codex`, `claude`, or `command` for any other agent, with its command after `--`.
 - `--allow`: every file, folder or pattern it may change. Include the test files if it should write tests.
 - `--check`: a command that must exit 0. Give at least one, or the job can only end as `unverified`.
