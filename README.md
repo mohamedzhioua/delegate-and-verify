@@ -1,6 +1,7 @@
 # delegate-and-verify
 
 [![npm](https://img.shields.io/npm/v/delegate-and-verify)](https://www.npmjs.com/package/delegate-and-verify)
+[![skills.sh](https://img.shields.io/badge/skills.sh-delegate--and--verify-blue)](https://www.skills.sh/mohamedzhioua/delegate-and-verify)
 [![CI](https://github.com/mohamedzhioua/delegate-and-verify/actions/workflows/ci.yml/badge.svg)](https://github.com/mohamedzhioua/delegate-and-verify/actions/workflows/ci.yml)
 ![Node 20 or later](https://img.shields.io/badge/node-20%2B-blue)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-blue)
