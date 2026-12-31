@@ -14,7 +14,7 @@ const CLI = join(root, 'skills', 'delegate-and-verify', 'scripts', 'cli.mjs');
 const TASK = 'slug() only replaces the first space';
 const NPX = 'npx delegate-and-verify';
 // The first command a visitor runs. README and page must show exactly this one.
-export const TRY = `run --to command "Fix the slug bug" -- node -e "console.log('Done. I fixed slug() and all tests pass.')"`;
+export const TRY = `run --to command "Fix the slug bug" -- node -p "'Done, all tests pass.'"`;
 
 // One bug, one task, one sentence from the agent. Only what it does is different.
 export const DEMOS = [

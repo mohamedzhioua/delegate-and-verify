@@ -147,8 +147,8 @@
 
   <main>
     <h1><span class="said">Your coding agent says "Done, all tests pass."</span> This tool checks what it really did.</h1>
-    <p class="lede">Delegate a task to Codex or Claude Code. The tool compares your files before and after, checks that only the files you allowed were changed, and runs your own checks. You read the diff and commit it yourself. Try it now inside any Git repo, without an account:</p>
-    <div class="copy"><pre class="command" id="try" tabindex="0"><code>npx delegate-and-verify run --to command "Fix the slug bug" -- node -e "console.log('Done. I fixed slug() and all tests pass.')"</code></pre><button type="button" id="copy" hidden>Copy</button><span id="copied" class="hide" role="status"></span></div>
+    <p class="lede">Delegate a task to Codex, Claude Code or another coding agent. The tool compares your files before and after, reports changes outside the files you allowed, and runs your own checks. You read the diff and commit it yourself. Try it now inside any Git repo, without an account:</p>
+    <div class="copy"><pre class="command" id="try" tabindex="0"><code>npx delegate-and-verify run --to command "Fix the slug bug" -- node -p "'Done, all tests pass.'"</code></pre><button type="button" id="copy" hidden>Copy</button><span id="copied" class="hide" role="status"></span></div>
     <p class="note small">Run for real with Codex and Claude Code on Windows 11. Not run by us yet: other agents, macOS and Linux with a real agent. <a href="#tested">See the reports</a>.</p>
 
     <figure class="film">
@@ -244,7 +244,7 @@ Last lines from the agent
     </section>
   </main>
 
-  <footer>Made by <a href="https://www.mohamedzhioua.com">Mohamed Zhioua</a>. MIT license. This page loads nothing from other sites and does not track you.</footer>
+  <footer>Made by <a href="https://www.mohamedzhioua.com">Mohamed Zhioua</a>. MIT license. This page does not track you. It loads its film from GitHub and nothing else from other sites.</footer>
 </div>
 
 <!-- demos -->

@@ -11,6 +11,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 ### Changed
 
 - The tool is on npm: `npx delegate-and-verify`.
+- The README starts with what the tool is and one command to try.
 
 ## 0.2.0 - 2026-12-31
 
