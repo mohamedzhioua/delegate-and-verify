@@ -26,7 +26,7 @@ console.log(${JSON.stringify(lines.map((l) => (typeof l === 'string' ? l : JSON.
   if (process.platform === 'win32') writeFileSync(join(dir, `${name}.cmd`), '@ECHO off\r\n"%_prog%"  "%dp0%\\fake.js" %*\r\n');
   else { writeFileSync(join(dir, name), readFileSync(script)); chmodSync(join(dir, name), 0o755); }
   const key = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH');
-  return { env: { ...process.env, [key]: dir + delimiter + process.env[key], WINDSURF_API_KEY: 'x' }, seen: () => JSON.parse(readFileSync(join(dir, 'seen.json'), 'utf8')) };
+  return { dir, env: { ...process.env, [key]: dir + delimiter + process.env[key], WINDSURF_API_KEY: 'x' }, seen: () => JSON.parse(readFileSync(join(dir, 'seen.json'), 'utf8')) };
 }
 
 // Always with a fake on PATH: a test must never start a real agent.
@@ -125,6 +125,17 @@ describe('agents we have not run', { concurrency: 4 }, () => {
         assert.equal(typeof reader.seen.answer, 'string', a.id);
       }
     }
+  });
+
+  it('tools does not call a program installed when it does not start', () => {
+    const { dir, env } = fake('copilot', []);
+    const js = `#!${process.execPath}\nconsole.log('Not found. Run copilot to install it.'); process.exit(127);\n`;
+    writeFileSync(join(dir, 'fake.js'), js);
+    if (process.platform !== 'win32') writeFileSync(join(dir, 'copilot'), js);
+    const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
+    const { stdout } = spawnSync(process.execPath, [CLI, 'tools'], { env: { ...env, [key]: dir }, encoding: 'utf8' }); // only this folder, so no real agent is asked
+    assert.match(stdout, /^copilot .* found, but it does not start \(Not found\. Run copilot to install it\.\)$/m);
+    assert.match(stdout, /^codex .* not installed$/m);
   });
 
   it('copilot: a tool it was not allowed to use is a failure, although it exits 0', async () => {

@@ -50,10 +50,6 @@ describe('documents', { concurrency: 4 }, () => {
     for (const c of commands) assert.ok(list.includes(c.name.replace(/ Agent CLI$/, '')), c.name);
   });
 
-  it('no document tells people to run the npm name before we own it', () => {
-    for (const path of [...DOCS.filter((d) => d !== 'docs/releasing.md'), 'docs/index.html']) assert.doesNotMatch(read(path), /npx (-y |--yes )?delegate-and-verify/, path);
-  });
-
   it('every local link leads somewhere', () => {
     for (const path of DOCS) {
       for (const [, target] of read(path).matchAll(/\]\(([^)\s]+)\)/g)) {

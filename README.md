@@ -25,7 +25,7 @@ It does not ask the agent how it went. It compares your files before and after, 
 Run this inside any Git repo (`git init` makes one in an empty folder). The "agent" here is one line of Node that says it is done and changes nothing, so you need no account:
 
 ```bash
-npx github:mohamedzhioua/delegate-and-verify run --to command "Fix the slug bug" -- node -e "console.log('Done. I fixed slug() and all tests pass.')"
+npx delegate-and-verify run --to command "Fix the slug bug" -- node -e "console.log('Done. I fixed slug() and all tests pass.')"
 ```
 
 ```text
@@ -39,7 +39,7 @@ Last lines from the agent
 Now a real job. Codex may change only `src/`, and `npm test` must pass:
 
 ```bash
-npx github:mohamedzhioua/delegate-and-verify run --to codex "slug() only replaces the first space" --allow "src/**" --check "npm test"
+npx delegate-and-verify run --to codex "slug() only replaces the first space" --allow "src/**" --check "npm test"
 ```
 
 ```text
@@ -56,7 +56,7 @@ Proves: what changed, that it is inside --allow, that your checks exit 0. Does n
 
 This is the output of a [real run](docs/example-codex-run.json) with codex-cli 0.179.0 and `gpt-6-luna` at low effort, on Windows 11. It took about five minutes.
 
-You need Node 20 or later, Git 2.31 or later, and the agent you name, installed and signed in. The npm package is not published yet, so `npx` takes the tool from GitHub. That can take up to a minute before the first line appears.
+You need Node 20 or later, Git 2.31 or later, and the agent you name, installed and signed in.
 
 ## Reading the output
 
@@ -145,7 +145,7 @@ We also used the skill for real in both directions, from the request to the revi
 **Do you use another agent, or macOS or Linux? Please run this and send the result, good or bad.** It runs the same five jobs in a temporary repo, on your own account. It took less than two minutes for us. The report holds the agent's name and version, the model and effort you gave, your operating system, the Node version, the date, times and verdicts. Read it before you send it. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
-npx github:mohamedzhioua/delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief}"
+npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief}"
 ```
 
 ## Commands

@@ -12,7 +12,7 @@ const read = (path) => readFileSync(join(root, path), 'utf8').replaceAll('\r\n',
 const AGENT = join(root, 'scripts', 'demo-agent.mjs');
 const CLI = join(root, 'skills', 'delegate-and-verify', 'scripts', 'cli.mjs');
 const TASK = 'slug() only replaces the first space';
-const NPX = 'npx github:mohamedzhioua/delegate-and-verify';
+const NPX = 'npx delegate-and-verify';
 // The first command a visitor runs. README and page must show exactly this one.
 export const TRY = `run --to command "Fix the slug bug" -- node -e "console.log('Done. I fixed slug() and all tests pass.')"`;
 

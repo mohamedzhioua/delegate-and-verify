@@ -7,7 +7,7 @@ Status: built as described, 2026-12-31.
 ## What a user does
 
 ```bash
-npx github:mohamedzhioua/delegate-and-verify run --to codex --brief task.md \
+npx delegate-and-verify run --to codex --brief task.md \
   --allow "src/billing/**" --check "npm test" --timeout 30m
 ```
 

@@ -2,6 +2,16 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## 0.2.1 - not released
+
+### Fixed
+
+- `tools` said "installed" for a program that is found but does not start, such as the `copilot` stub of VS Code.
+
+### Changed
+
+- The tool is on npm: `npx delegate-and-verify`.
+
 ## 0.2.0 - 2026-12-31
 
 ### Added
