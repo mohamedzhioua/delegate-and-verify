@@ -36,7 +36,7 @@ describe('documents', { concurrency: 4 }, () => {
   it('every built-in agent says what its report says', () => {
     for (const file of readdirSync(join(root, 'evidence'))) {
       const r = json(`evidence/${file}`);
-      if (!adapters[r.adapter]) continue;
+      if (!adapters[r.adapter]?.tested) continue;
       const { tested } = adapters[r.adapter];
       for (const part of [r.version.replace(/ \(.*\)$/, ''), r.date, `${r.jobs.filter((j) => j.ok).length} of ${r.jobs.length}`]) assert.ok(tested.includes(part), `${r.adapter}: "${tested}" does not say ${part}`);
     }
@@ -44,7 +44,10 @@ describe('documents', { concurrency: 4 }, () => {
 
   it('README names every agent, and says for each if we have run it', () => {
     const readme = read('README.md');
-    for (const a of Object.values(adapters)) assert.ok(readme.includes(`| ${a.name} | \`--to ${a.id}\` | ${/^not run/.test(a.tested) ? 'No' : '**Yes**'}`), a.name);
+    for (const a of Object.values(adapters)) {
+      const row = a.docs ? `| [${a.name}](${a.docs}) | \`--to ${a.id}\` | No | ${a.noQuestion ? 'Refused' : 'Documented'} |\n` : `| ${a.name} | \`--to ${a.id}\` | ${/^not run/.test(a.tested) ? 'No' : '**Yes**'}`;
+      assert.ok(readme.includes(row), `README.md needs this row: ${row}`);
+    }
   });
 
   it('every local link leads somewhere', () => {

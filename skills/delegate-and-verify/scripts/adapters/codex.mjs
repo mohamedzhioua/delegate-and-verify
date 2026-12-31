@@ -10,7 +10,7 @@ export default {
     return [
       'exec', '--json',
       '--sandbox', readOnly ? 'read-only' : 'workspace-write',
-      ...(session ? ['resume', session] : []), // every -c comes after it: Codex drops the ones before
+      ...(session ? ['resume', session] : []), // the settings below must follow it to count for this turn
       '-c', 'approval_policy=never',
       ...(model ? ['-m', model] : []),
       ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []),

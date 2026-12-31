@@ -1,11 +1,10 @@
 ---
 name: delegate-and-verify
 description: >-
-  Hand a coding task or a question to another coding agent (Codex, Claude Code, or any agent with a command line) and
-  get back proof of what it really did: the exact files changed, whether they stay inside the allowed files, and the
-  result of the user's own checks. Use when the user asks to delegate, for example "have Codex fix this", "ask Claude to
-  write the tests", "give this to another agent", "get a second opinion from Codex". Do not use for a task that is
-  quicker to do directly, or when the user did not ask for another agent.
+  Hand a coding task or a question to another coding agent (Codex, Claude Code or any agent with a command line), then check
+  the result: files changed, files allowed, the user's own checks, one verdict. Use when the user wants another agent to do
+  or review something, such as "have Codex fix this" or "get a second opinion from Claude". Not for your own subagents, and
+  not when the user did not ask for another agent.
 license: MIT
 compatibility: Needs Node 20 or later, Git 2.31 or later, and the other agent installed and signed in.
 ---
@@ -25,11 +24,13 @@ The other agent sees only your text and the repo, not this conversation. Always 
 task break in some shells. Save it in the system temp folder (`$env:TEMP` or `/tmp`), not in the repo:
 
 - the goal, and how it behaves today
-- what must be true at the end, with exact values or examples
+- **Done when:** what must be true at the end, with exact values or examples
 - what must stay as it is
 - facts from this conversation it cannot find in the repo
 
-One task per job. Find the project's real check commands first (package.json, Makefile, CI files, AGENTS.md).
+One task per job. Find the project's real check commands first (package.json, Makefile, CI files, AGENTS.md). Strongest proof:
+write the failing test yourself first and watch it fail. Then delegate the fix with that test in `--check`, and without the test
+folder in `--allow`: if the agent changes the test, the job ends as `out_of_scope`.
 
 ## 2. Start it
 
@@ -37,22 +38,24 @@ One task per job. Find the project's real check commands first (package.json, Ma
 node "<skill>/scripts/cli.mjs" run --to codex --brief <task file> --allow "src/billing/**" --allow "tests/billing/**" --check "npm test"
 ```
 
-**In Codex, start it outside the sandbox.** The other agent needs the network and its own sign-in. Add these two arguments
-to the same `exec_command` call (tried with codex-cli 0.179.0):
+**In Codex, the user decides whether this may start.** Codex runs commands in a sandbox without network, and the other agent
+needs the network and its own sign-in. So it has to run outside that sandbox, and it sends the task and the files it reads to its own
+service. Tell the user which agent you want to start and both of these facts. If they named that agent for this task, or said that this repo
+may be shared with it, that is their yes. If not, ask, and wait for the answer. Then request the approval in the `exec_command` call
+that starts the tool (tried with codex-cli 0.179.0):
 
 ```text
 sandbox_permissions: "require_escalated"
-justification: "May I start the other agent outside the sandbox? It needs the network and its own sign-in."
+justification: "May I start <agent> outside the sandbox? It needs the network and its own sign-in, and it sends the files it reads to its own service."
 ```
 
-Without them the agent is "not found", or Git says that another user owns the folder. Then run the command again with
-them. Do not change Git settings to get around it. Say that approval was refused only if you asked and got a refusal.
+If the approval is refused, stop and tell the user. Do not look for a way around it and do not change Git settings. Never write that
+they agreed if they did not say so. Without this request the agent is "not found", or Git says that another
+user owns the folder: then run it again with the request.
 
-The other agent sends the files it reads to its own service. If the approval is refused for that reason, stop and ask the
-user whether this repo may be shared with that agent. Never write that they agreed if they did not say so.
-
-- `--to`: `codex` or `claude`. `command` is for any other agent, with its own command after `--`: read that agent's help for the option that lets it
-  edit without asking, and ask the user before you use it. `tools` lists what is installed.
+- `--to`: `codex` or `claude`. `tools` lists more names, such as `copilot` or `opencode`, with what is installed and the risk of each. We have not run
+  those: tell the user the risk and ask before you start one. `command` is for any other agent, with its own command after `--`: read that agent's help
+  for the option that lets it edit without asking, and ask the user before you use it.
 - `--allow`: every file, folder or pattern it may change. Include the test files if it should write tests.
 - `--check`: a command that must exit 0. Give at least one, or the job can only end as `unverified`.
 - A question or a second opinion: `--read-only`, without `--allow` and `--check`.
@@ -69,7 +72,7 @@ Do not change files in the repo while a job runs: your edits would count as the 
 
 | Verdict | What to do |
 |---|---|
-| `checks_passed` | Go to step 4. It does not mean the change is correct. |
+| `checks_passed` | Go to step 4. It does not mean the change is correct, and less so when every check passed before the job too. |
 | `unverified` | Nothing shows that it works. Run a check yourself, then step 4. |
 | `checks_failed` | Read the check log in the run folder. Decide between a new job with the error and fixing it yourself. |
 | `out_of_scope` | Files outside `--allow` changed, so the checks did not run. Look at each one before you run anything. |
@@ -87,6 +90,10 @@ New ignored files, and files changed while the checks ran, are not in it: the ou
 1. Start with "Look at these first": changed tests and check settings can make a check pass for the wrong reason.
 2. Compare it with the task: is anything missing, and is anything there that nobody asked for?
 3. Look for made-up results, errors that are caught and hidden, and calls to functions that do not exist.
+
+If the user wants a second opinion on the job: `node "<skill>/scripts/cli.mjs" run --review <run folder> --to <agent>`, started like
+any job (step 2). That agent gets the task and the patch, not the report. Its findings are claims too: check each one against the
+patch and the code before you pass it on or act on it.
 
 ## 5. Decide
 

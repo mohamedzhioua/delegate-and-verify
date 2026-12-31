@@ -4,7 +4,7 @@ import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { SETTINGS, UsageError, changedFiles, cleanEnv, compare, gitState, gitStateChanges, ignoredFiles, openRepo, takeSnapshot, toPattern } from './snapshot.mjs';
-import { NotFound, findProgram, watch } from './process.mjs';
+import { CannotStart, NotFound, findProgram, watch } from './process.mjs';
 
 export const SCHEMA = 'delegate-and-verify/1';
 const MARKER = 'DELEGATE_AND_VERIFY_RUN';
@@ -15,6 +15,7 @@ const HOME = join(tmpdir(), `delegate-and-verify${process.getuid ? `-${process.g
 const ORDER = ['not_started', 'stopped', 'timed_out', 'stalled', 'agent_failed', 'out_of_scope', 'git_state_changed', 'no_change', 'checks_failed', 'unverified'];
 
 export const PROVES = 'Proves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff.';
+const GREEN_BEFORE = 'Every check passed before the job too, so on their own they do not show that this change works. Look in the patch for a test that fails without it.';
 const PROVES_NO_SCOPE = 'Proves: what changed, that your checks exit 0. Scope was not limited (no --allow). Does not prove the change is correct. Read patch.diff.';
 
 export const VERDICTS = [...ORDER, 'checks_passed', 'answered'];
@@ -23,6 +24,9 @@ export function exitCodeFor(verdict) {
   if (verdict === 'checks_passed' || verdict === 'answered') return 0;
   return verdict === 'unverified' ? 3 : 1;
 }
+
+// The first lines of the rules that the tool adds to a task.
+const RULES = '\n\n---\nRules for this job:\n';
 
 function footer({ readOnly, allow, checks }) {
   const rules = ['If the repo has an AGENTS.md or CLAUDE.md, read it first and follow it for this job.'];
@@ -33,25 +37,32 @@ function footer({ readOnly, allow, checks }) {
     rules.push('End with a short report: what you changed, and anything you could not do.');
   }
   rules.push('Do not stage, commit, switch branch, stash, or change Git settings or hooks.');
-  return `\n\n---\nRules for this job:\n${rules.map((r) => `- ${r}`).join('\n')}\n`;
+  return `${RULES}${rules.map((r) => `- ${r}`).join('\n')}\n`;
 }
 
+// The task without those rules. They are always the last part, so a similar line in the task itself stays.
+export function withoutRules(text) {
+  const cut = text.lastIndexOf(RULES);
+  return cut === -1 ? text : text.slice(0, cut);
+}
+
+const TEST_FILE = { added: 'new test: make sure it fails without the change', deleted: 'test deleted' };
 const LOOK_AT_FIRST = [
   [/(^|\/)\.(gitignore|gitattributes)$/, 'Git rules changed: files may be hidden from this report'],
-  [/(^|\/)(tests?|__tests__|specs?|__snapshots__)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|_test\.(go|py|rb|exs)$|(^|\/)conftest\.py$/i, 'test file changed: a green check may mean less'],
+  [/(^|\/)(tests?|__tests__|specs?|__snapshots__)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|_test\.(go|py|rb|exs)$|(^|\/)conftest\.py$/i, ({ change }) => TEST_FILE[change] ?? 'existing test changed: a green check may mean less'],
   [/(^|\/)(package\.json|Makefile|justfile|pyproject\.toml|tox\.ini|setup\.cfg|Cargo\.toml|[^/]*(jest|vitest|playwright|eslint|babel|tsconfig)[^/]*)$|^\.github\//i, 'check settings may have changed'],
 ];
 
 export function lookAtFirst(files) {
   const found = [];
   for (const [pattern, why] of LOOK_AT_FIRST) {
-    for (const { path } of files) if (pattern.test(path) && !found.some((f) => f.path === path)) found.push({ path, why });
+    for (const file of files) if (pattern.test(file.path) && !found.some((f) => f.path === file.path)) found.push({ path: file.path, why: typeof why === 'function' ? why(file) : why });
   }
   return found;
 }
 
 // The real path, also when the last parts do not exist yet.
-function realPath(path) {
+export function realPath(path) {
   const missing = [];
   for (let dir = resolve(path); ; dir = dirname(dir)) {
     try {
@@ -63,10 +74,14 @@ function realPath(path) {
   }
 }
 
+function isInside(path, folder) {
+  const way = relative(realPath(folder), realPath(path));
+  return way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
+
 // Files of this tool inside the repo would count as the agent's work.
 function checkOutside(out, top) {
-  const path = relative(realPath(top), realPath(out ?? HOME));
-  if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) return;
+  if (!isInside(out ?? HOME, top)) return;
   throw new UsageError(out ? '--out must be a folder outside the repo, or its files would count as changes.' : 'The temporary folder of this computer is inside the repo. Use --out with a folder outside the repo.');
 }
 
@@ -122,24 +137,37 @@ function describe(before, after) {
   return ok ? 'failed before, passes now' : 'failed before, still fails';
 }
 
+// Refused before anything starts: we do not guess an option.
+export function checkKnown(adapter, { readOnly, model, effort }) {
+  if (readOnly && adapter.noQuestion) throw new UsageError(`We know no documented start of ${adapter.name} that refuses edits, so --read-only is refused. Ask another agent.`);
+  if (model && adapter.noModel) throw new UsageError(`We know no model option for ${adapter.name}, so --model is refused. Set the model in the agent itself.`);
+  if (effort && adapter.noEffort) throw new UsageError(`We know no effort option for ${adapter.name}, so --effort is refused. Set it in the agent itself.`);
+}
+
+// Shown before an agent starts that we have not run.
+export function notRunByUs(adapter, job) {
+  const line = [adapter.program, ...adapter.args({ ...job, task: '<the task>' })].map((part) => (/\s/.test(part) ? `"${part}"` : part)).join(' ');
+  return `We have not run ${adapter.name}. This command comes from its maker's documentation:\n  ${line}\n  Risk: ${adapter.risk}\n  Docs: ${adapter.docs}`;
+}
+
 const tail = (text, count = 20) => text.trimEnd().split(/\r?\n/).slice(-count).join('\n');
 
 export async function runJob(options) {
   const {
     adapter, brief, cwd = process.cwd(), allow: allowInput = null, checks = [], readOnly = false, baseline = true, withFooter = true,
-    timeoutMs = 60 * 60_000, silenceMs = adapter.plainText || adapter.preset ? 0 : 10 * 60_000, checkTimeoutMs = 15 * 60_000, lingerMs,
-    model, effort, session = null, out, signal, log = () => {},
+    timeoutMs = 60 * 60_000, silenceMs = adapter.plainText ? 0 : 10 * 60_000, checkTimeoutMs = 15 * 60_000, lingerMs,
+    model, effort, session = null, reviews = null, out, signal, log = () => {},
   } = options;
 
   if (process.env[MARKER]) throw new UsageError('This is already inside a delegated job. A delegated agent may not delegate again.');
   if (!brief?.trim()) throw new UsageError('The task is empty. Give it as text, or as a file with --brief.');
   if (readOnly && (allowInput?.length || checks.length)) throw new UsageError('--read-only allows no change, so --allow and --check do not apply.');
-  if (model && adapter.noModel) throw new UsageError(`We know no model option for ${adapter.name}. Set the model in the tool itself.`);
-  if (effort && adapter.noEffort) throw new UsageError(`We know no effort option for ${adapter.name}. Set it in the tool itself.`);
+  checkKnown(adapter, { readOnly, model, effort });
   if (checks.some((c) => !c.trim())) throw new UsageError('A --check is empty, so it would prove nothing.');
   const repo = await openRepo(cwd);
   const allow = readOnly ? [] : allowInput?.length ? allowInput.map(toPattern) : null;
   checkOutside(out, repo.top);
+  if (reviews && out && isInside(out, reviews)) throw new UsageError('--out must not be inside the folder of the job that is reviewed.');
   const { isMine, unlock } = lock(repo.top, timeoutMs + 2 * checks.length * checkTimeoutMs + 10 * 60_000);
   let runDir;
   try {
@@ -163,13 +191,14 @@ export async function runJob(options) {
     const result = {
       schema: SCHEMA, verdict: null, problems, startedAt: new Date().toISOString(), seconds: 0,
       agent: { id: adapter.id, name: adapter.name, model: model ?? null, effort: effort ?? null, session: null, pid: null, exitCode: null, ended: null, seconds: 0, usage: null },
-      scope: allow, readOnly, folder: cwd, continues: session, files: [], outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
+      scope: allow, readOnly, folder: cwd, continues: session, reviews, taskSha256: createHash('sha256').update(text).digest('hex'), files: [], outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
     };
     const startedAt = Date.now();
     const finish = () => {
       result.seconds = Math.round((Date.now() - startedAt) / 100) / 10;
       result.verdict = ORDER.find((code) => problems.some((p) => p.code === code)) ?? (readOnly ? 'answered' : 'checks_passed');
-      result.meaning = result.verdict === 'checks_passed' ? (allow ? PROVES : PROVES_NO_SCOPE) : null;
+      const greenBefore = result.checks.length && result.checks.every((c) => c.before?.exitCode === 0);
+      result.meaning = result.verdict === 'checks_passed' ? `${allow ? PROVES : PROVES_NO_SCOPE}${greenBefore ? `\n${GREEN_BEFORE}` : ''}` : null;
       writeFileSync(`${paths.result}.tmp`, `${JSON.stringify(result, null, 2)}\n`);
       renameSync(`${paths.result}.tmp`, paths.result); // the file exists only when it is complete
       return result;
@@ -180,7 +209,7 @@ export async function runJob(options) {
       program = findProgram(adapter.program);
     } catch (error) {
       if (!(error instanceof NotFound)) throw error;
-      problem('not_started', `${error.message} If it is installed, your commands may run in a sandbox. Run this one again outside the sandbox: in Codex, add sandbox_permissions "require_escalated" to the call.`);
+      problem('not_started', error instanceof CannotStart ? error.message : `${error.message} If it is installed, your commands may run in a sandbox. Then run this one again outside the sandbox, after the user has agreed (SKILL.md, step 2).`);
       return finish();
     }
 
@@ -211,12 +240,12 @@ export async function runJob(options) {
     const stderr = createWriteStream(paths.stderr);
     const env = { ...cleanEnv(), [MARKER]: '1' };
     for (const name of adapter.dropEnv ?? []) delete env[name];
-    const args = adapter.args({ readOnly, model, effort, session, cwd, task: text, briefPath: paths.brief, briefDir: runDir });
-    if (adapter.preset) log(`We have not run ${adapter.name} ourselves. ${adapter.risk}\n  ${[adapter.program, ...args].join(' ')}`);
+    const start = { readOnly, model, effort, session, task: text, briefPath: paths.brief, runDir };
+    if (adapter.docs) log(notRunByUs(adapter, start));
     log(`${adapter.name} is working`);
     let nextNote = 30;
     const r = await watch({
-      file: program.file, args: [...program.args, ...args],
+      file: program.file, args: [...program.args, ...adapter.args(start)],
       cwd, env, input: adapter.takesBriefFile ? '' : text, timeoutMs, silenceMs, lingerMs, signal,
       isBusy: reader?.isBusy, isDone: () => reader?.seen.done,
       onOut: (chunk) => { events.write(chunk); if (!reader) output = (output + chunk).slice(-64 * 1024); },
@@ -236,7 +265,7 @@ export async function runJob(options) {
     else if (r.ended === 'stalled') problem('stalled', `The agent printed nothing for ${Math.round(silenceMs / 1000)} s and was stopped (--silence).`);
     else if (seen.error) problem('agent_failed', seen.error);
     else if (r.ended === 'exit' && r.exitCode !== 0) problem('agent_failed', `The agent ended with exit code ${r.exitCode}. ${tail(errors || output, 5)}`.trim());
-    else if (!seen.done && !adapter.endsWithExit) problem('agent_failed', 'The agent ended without its final message.');
+    else if (!seen.done) problem('agent_failed', 'The agent ended without its final message.');
     else if (readOnly && !seen.answer.trim()) problem('agent_failed', 'The agent ended without an answer.');
     if (problems.length) result.lastLines = tail(errors.trim() ? errors : seen.answer || output);
     if (r.startError) return finish();

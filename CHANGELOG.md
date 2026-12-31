@@ -2,6 +2,29 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## 0.4.0 - 2026-12-31
+
+### Added
+
+- `--to` for 20 agents that we have not run: GitHub Copilot CLI, OpenCode, Gemini CLI, Google Antigravity CLI, Grok Build, Devin CLI, Aider, Cline CLI, Goose, Qwen Code, Kimi Code, Mistral Vibe, Amp, Factory Droid, Qoder CLI, TRAE CLI, Command Code, MiniMax Code, Muse Code and Pi. Each start command is written from the maker's own documentation, read on 2026-12-31 (that OpenCode reads the task from stdin comes from its source code). Before the start, the tool prints the command, its risk and the link.
+- `tools` lists them with their risk and the link, and `prove --to <name>` can be run with them.
+- `--read-only`, `--model` and `--effort` are refused for an agent when we know no documented option for it.
+- `run --review <run folder> --to <agent>`: a second opinion on a finished job. The agent gets the task and the patch, not the first agent's report, and may not change a file. The tool does not judge its findings.
+- When every check passed before the job too, the output says that on their own they do not show that this change works, and to look in the patch for a test that fails without it.
+- `evals/`: 14 requests that test when the skill starts and when it stays out.
+
+### Changed
+
+- The skill has a shorter description, puts a "Done when" line in the task, and says to write the failing test first, then to delegate the fix without the test folder in `--allow`.
+- "Look at these first" says if a test file is new, changed or deleted.
+- In Codex, the skill first tells the user which agent starts, that it runs outside the sandbox and that it sends files to its own service. It asks first, unless they named that agent or said that the repo may be shared.
+- `prove` says that its report stays on your computer and that sharing it is your choice.
+- The README says to name the skill in Codex, because Codex 0.179 shows its model only the names of skills.
+
+### Fixed
+
+- `--continue` refused a job when its folder was named in another way than before, such as `/tmp` and `/private/tmp` on macOS.
+
 ## 0.3.0 - 2026-12-31
 
 ### Fixed

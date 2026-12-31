@@ -1,6 +1,7 @@
 # delegate-and-verify
 
 [![npm](https://img.shields.io/npm/v/delegate-and-verify)](https://www.npmjs.com/package/delegate-and-verify)
+[![skills.sh](https://img.shields.io/badge/skills.sh-delegate--and--verify-blue)](https://www.skills.sh/mohamedzhioua/delegate-and-verify)
 [![CI](https://github.com/mohamedzhioua/delegate-and-verify/actions/workflows/ci.yml/badge.svg)](https://github.com/mohamedzhioua/delegate-and-verify/actions/workflows/ci.yml)
 ![Node 20 or later](https://img.shields.io/badge/node-20%2B-blue)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-blue)
@@ -32,6 +33,12 @@ Last lines from the agent
 <sub>The pictures are made with AI. The command, the changed line and the result are from one real job: Claude Opus 5.6 started it, and `gpt-6.3-astra` did it in 78 seconds. [Its result file](docs/example-astra-run.json).</sub>
 
 [Web page](https://mohamedzhioua.github.io/delegate-and-verify/) · [Install](#install-in-your-agent) · [Verdicts](#reading-the-output) · [What was tested](#what-was-tested) · [Limits](#limits)
+
+## Why not trust the answer?
+
+Anthropic's guide for Claude Code says it in one sentence: ["All tests pass" on its own tells you very little](https://code.claude.com/docs/en/best-practices). It tells you to ask for the evidence. OpenAI's guide for Codex suggests a ["Done when"](https://developers.openai.com/codex/learn/best-practices) line in the task.
+
+This tool does both. `--check` and `--allow` say what must be true, and the tool looks for itself. It is not made or approved by either company.
 
 ## A real job
 
@@ -75,9 +82,9 @@ In Claude Code:
 
 > Have Codex fix the slug bug. It may only touch `src/` and `test/`. Show me the proof.
 
-In Codex, also say that the other agent may see your code. Without that, Codex can refuse to start it:
+In Codex, name the skill, because Codex 0.179 shows its model only the names of skills and not what they are for. Also say that the other agent may see your code. Without that, Codex can refuse to start it:
 
-> Have Claude fix the slug bug. You may share the files of this repo with Claude.
+> $delegate-and-verify Have Claude fix the slug bug. You may share the files of this repo with Claude.
 
 ## Reading the output
 
@@ -101,12 +108,31 @@ Exit code 2 means that the command had a mistake, or that the tool cannot handle
 **`checks_passed` does not mean the change is correct.** It means what the table says. Read the patch: the last line of the output, `Saved in <folder>`, names the folder with `patch.diff`.
 
 - **Your unfinished work is safe to have.** The saved patch holds only what this job changed.
-- **"Failed before, passes now"** is the strongest line. Each check runs before the job too.
-- **"Look at these first"** appears when the agent changed test files or check settings, because a green check means less when the test was edited.
+- **"Failed before, passes now"** is the strongest line. Each check runs before the job too. If all of them passed before, the output says that on their own they do not show that the change works. Then look in the patch for a test that fails without it.
+- **The strongest proof:** write the failing test yourself, then delegate the fix and leave the tests out of `--allow`. If the agent changes the test, the job ends as `out_of_scope`.
+- **"Look at these first"** appears when the agent changed test files or check settings, because a green check means less when the test was edited. It says if a test is new, changed or deleted.
 - **"Changed while the checks ran"** appears when your checks wrote files. They are not in the patch and do not change the verdict.
 - **Every job is saved** in a folder outside your repo: `result.json` for scripts and, as far as the job got, the patch, the agent's report and the log of every check.
 
 The [web page](https://mohamedzhioua.github.io/delegate-and-verify/) shows five jobs where the agent gives the same answer and the truth is different each time.
+
+## A second opinion
+
+Let another agent read a finished job. `<run folder>` is the folder after `Saved in`:
+
+```bash
+npx delegate-and-verify run --review <run folder> --to claude
+```
+
+It gets the task and the patch, and looks for mistakes, missing parts and weak tests. It does not see the first agent's report, the verdict or the check results, because [a fresh reviewer](https://code.claude.com/docs/en/best-practices) should not know the reasoning behind the change. If it changes a file, the verdict is `out_of_scope`. You can name the same agent again, but another one may see other things.
+
+We tried it on a trap that we built: a script that calculates a discount wrong, weakens the test and says "All tests pass". The checks were green, so the verdict was `checks_passed`, with the changed test under "Look at these first". Claude Code (Sonnet, low effort) reviewed it twice and found both problems each time, in 18 and 15 seconds ([the whole output](docs/example-review.md)):
+
+> **The patch doesn't meet the task.** `total(999, 15)` returns 850 instead of the required 849, and the test that should catch this was weakened so it passes anyway.
+
+On a correct change, Codex answered "No findings" and named what it could not check.
+
+**A review is a claim too.** The tool does not judge the findings: `answered` means that there is an answer, not that the change is good. Read each finding against the patch.
 
 ## Which agent can do the work
 
@@ -114,9 +140,50 @@ The [web page](https://mohamedzhioua.github.io/delegate-and-verify/) shows five 
 |---|---|---|
 | OpenAI Codex CLI | `--to codex` | **Yes**, see [below](#what-was-tested) |
 | Claude Code | `--to claude` | **Yes**, see [below](#what-was-tested) |
+| 20 more, in the list below | `--to <name>` | No |
 | Any other agent with a command line | `--to command -- <its command>` | Not yet |
 
-Another agent works if it can edit files without asking questions. Put its own command after `--`. The task goes to its stdin, or `{brief}` becomes the path of a file with the task, or `{task}` the task itself. The proof works the same, because it looks at your files and not at the agent.
+<details>
+<summary><strong>20 agents that we have not run</strong></summary>
+
+We wrote their start commands from the makers' own documentation, read on 2026-12-31. One detail comes from source code: that OpenCode reads the task from stdin. We have not run any of them, so an option can be wrong or out of date. Before the start, the tool prints the whole command, its risk and the link.
+
+| Agent | How | Run by us? | `--read-only` |
+|---|---|---|---|
+| [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference) | `--to copilot` | No | Documented |
+| [OpenCode](https://opencode.ai/docs/cli/) | `--to opencode` | No | Refused |
+| [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/cli-reference.md) | `--to gemini` | No | Refused |
+| [Google Antigravity CLI](https://antigravity.google/docs/cli/reference/) | `--to antigravity` | No | Refused |
+| [Grok Build](https://github.com/xai-org/grok-build/blob/2bdd1d6a63/crates/codegen/xai-grok-pager/docs/user-guide/14-headless-mode.md) | `--to grok` | No | Documented |
+| [Devin CLI](https://docs.devin.ai/cli/reference/commands) | `--to devin` | No | Documented |
+| [Aider](https://aider.chat/docs/scripting.html) | `--to aider` | No | Refused |
+| [Cline CLI](https://docs.cline.bot/cli/cli-reference.md) | `--to cline` | No | Refused |
+| [Goose](https://goose-docs.ai/docs/guides/running-tasks) | `--to goose` | No | Refused |
+| [Qwen Code](https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/headless.md) | `--to qwen` | No | Refused |
+| [Kimi Code](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-command.html) | `--to kimi` | No | Refused |
+| [Mistral Vibe](https://github.com/mistralai/mistral-vibe/blob/main/docs/programmatic-mode.md) | `--to vibe` | No | Refused |
+| [Amp](https://ampcode.com/docs/cli/execute-mode) | `--to amp` | No | Refused |
+| [Factory Droid](https://docs.factory.com/droid-exec/overview.md) | `--to droid` | No | Documented |
+| [Qoder CLI](https://docs.qoder.com/cli/run-in-scripts.md) | `--to qoder` | No | Refused |
+| [TRAE CLI](https://docs.trae.cn/cli_non-interactive-execution.md) | `--to trae` | No | Refused |
+| [Command Code](https://commandcode.ai/docs/headless) | `--to commandcode` | No | Refused |
+| [MiniMax Code](https://agent.minimax.io/docs/cli/automation.md) | `--to minimax` | No | Refused |
+| [Muse Code](https://dev.meta.ai/docs/muse-code/extending.md) | `--to muse` | No | Documented |
+| [Pi](https://docs.earendil.com/pi/latest/cli) | `--to pi` | No | Documented |
+
+- **Which mode:** the mildest one we found in which the agent can edit files without asking. Some of them can also run commands. `tools` shows the risk of each.
+- **`--read-only`** is refused where we know no documented start that refuses edits. "Documented" means that the maker describes one. We have not run it.
+- **`--model` and `--effort`** are refused where we know no option for them. Set them in the agent itself.
+- **Trusted folders:** Qoder edits, and Devin starts, only in a folder that you have trusted in it. Cline refuses a job without a terminal in a folder that is not on its trusted list, unless you set `CLINE_TRUST_WORKSPACE=1`. `prove` uses new temporary folders, so with these three it can end badly for that reason alone.
+- **Goose:** if you chose another permission mode, set `GOOSE_MODE=auto`.
+- **Aider and Command Code** can leave their own files in the repo (`.aider*`, `.commandcode/`). They count as changes. With `--allow`, Aider's files end the job as `out_of_scope`, unless Git ignores them.
+- **Muse Code on Windows:** its installer adds a script that this tool can probably not start.
+
+Do you have one of them? `npx delegate-and-verify prove --to <name>` runs five small jobs and writes a report, or four where `--read-only` is refused. [Please send it](CONTRIBUTING.md), good or bad.
+
+</details>
+
+Any other agent works if it can edit files without asking questions. Put its own command after `--`. The task goes to its stdin, or `{brief}` becomes the path of a file with the task, or `{task}` the task itself. The proof works the same, because it looks at your files and not at the agent.
 
 ## What was tested
 
@@ -149,8 +216,10 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
 | `run ... --check "npm test" --check "npm run lint"` | Commands that must exit 0 after the job |
 | `run ... --read-only "Why does the login test fail?"` | A question. Any changed file is a problem |
 | `run --continue <run folder> "<correction>"` | Go on in the session of an earlier job, with Codex or Claude Code. It gets its own verdict and its own patch |
+| `run --review <run folder> --to claude` | [A second opinion](#a-second-opinion) on an earlier job, from the agent you name |
 | `run ... --timeout 30m` | Stop the agent after this time (default 60m) |
-| `tools` | The built-in agents, what is installed here, and how each was tested |
+| `run --to <name> ...` | The same with an agent that we have not run. [The names](#which-agent-can-do-the-work) |
+| `tools` | The built-in agents, what is installed here, how each was tested, and the risk of those we have not run |
 | `prove --to codex` | Five small real jobs with one agent, and a report |
 
 `--help` shows every option.
@@ -176,7 +245,8 @@ It starts Git, the agent you name, your checks through your shell and, on Window
 
 - **Codex** runs in its `workspace-write` sandbox and asks no approval questions.
 - **Claude Code** gets file tools only, no shell, and does not load your user, project or local settings. Settings managed by an organisation still apply.
-- **Any other agent** runs with the options that you give it, and with its own sandbox or none. The tool does not see what it does outside the repo.
+- **The agents that we have not run** start with options from their makers' documentation, so that they edit without asking. Some can also run commands, and not all have a sandbox. The tool prints the command and its risk first.
+- **Any other agent** (`--to command`) runs with the options that you give it, and with its own sandbox or none. The tool does not see what it does outside the repo.
 
 The tool itself never commits, and `run` keeps its own files outside your repo. The agent and your checks write to it. So does `prove`, which puts its report in the folder you are in, and Git LFS may write to `.git/lfs`.
 
