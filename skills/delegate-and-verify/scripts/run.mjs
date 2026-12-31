@@ -174,7 +174,7 @@ export async function runJob(options) {
       program = findProgram(adapter.program);
     } catch (error) {
       if (!(error instanceof NotFound)) throw error;
-      problem('not_started', `${error.message} If it is installed, your commands may run in a sandbox: run this one outside the sandbox.`);
+      problem('not_started', `${error.message} If it is installed, your commands may run in a sandbox. Run this one again outside the sandbox: in Codex, add sandbox_permissions "require_escalated" to the call.`);
       return finish();
     }
 

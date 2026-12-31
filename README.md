@@ -76,6 +76,10 @@ Changed test files are listed first, because a green check means less when the t
 | Claude Code | `--to claude` | Windows 11, Claude Code 2.1.358: 5 of 5 jobs ([report](evidence/claude-win32.json)) |
 | Any other | `--to command -- <its command>` | Not by us |
 
+Using the skill **from inside Claude Code** to hand work to Codex was run for real, from the request to the review. **From
+inside Codex** it has not worked from start to finish yet: Codex must start the job outside its sandbox, and in our tries
+it did not always ask for that.
+
 The proof works with any command, because it looks at your files and not at the agent. We ran only Codex and Claude Code.
 
 **Do you use another agent, or macOS or Linux? Please run this and send the result.** It takes about five minutes, uses a

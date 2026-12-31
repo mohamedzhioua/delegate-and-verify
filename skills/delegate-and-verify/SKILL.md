@@ -37,6 +37,17 @@ One task per job. Find the project's real check commands first (package.json, Ma
 node "<skill>/scripts/cli.mjs" run --to codex --brief <task file> --allow "src/billing/**" --allow "tests/billing/**" --check "npm test"
 ```
 
+**In Codex, start it outside the sandbox.** The other agent needs the network and its own sign-in. Add these two arguments
+to the same `exec_command` call:
+
+```text
+sandbox_permissions: "require_escalated"
+justification: "May I start the other agent outside the sandbox? It needs the network and its own sign-in."
+```
+
+Without them the agent is "not found", or Git says that another user owns the folder. Then run the command again with
+them. Do not change Git settings to get around it. Say that approval was refused only if you asked and got a refusal.
+
 - `--to`: `codex`, `claude`, or `command` for any other agent, with its command after `--`.
 - `--allow`: every file, folder or pattern it may change. Include the test files if it should write tests.
 - `--check`: a command that must exit 0. Give at least one, or the job can only end as `unverified`.
@@ -47,11 +58,6 @@ node "<skill>/scripts/cli.mjs" run --to codex --brief <task file> --allow "src/b
 **Run it in the background.** A job can take longer than your own command limit, and if the command is killed the agent
 may go on without a verdict. The first line it prints is the run folder. The job is over when `result.json` exists there.
 If the command is gone and there is no `result.json`, treat the job as failed and look at `git status` yourself.
-
-**If your commands run in a sandbox, start this one outside it, on the first try.** The other agent needs the network and
-its own sign-in. In Codex, call it with `sandbox_permissions: "require_escalated"` and a one-line `justification`. Inside
-the sandbox the agent is "not found", or Git says the folder is owned by someone else. Do not get around that with Git
-settings. If the request is refused, stop and tell the user.
 
 Do not change files in the repo while a job runs: your edits would count as the agent's.
 
