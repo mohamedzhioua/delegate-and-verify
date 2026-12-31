@@ -87,7 +87,21 @@ Two Git tree snapshots, one before and one after, compared with `git diff`.
 - The order is: checks, snapshot, agent, stop the process tree, snapshot, compare, checks. If anything went wrong before the
   second round of checks, they are not run.
 - Changed test files and check settings (`package.json` scripts, CI files) are listed under "Look at these first", because a
-  green check means less when the check itself was edited.
+  green check means less when the check itself was edited. The line says if a test file is new, changed or deleted.
+
+## A second opinion
+
+`run --review <run folder> --to <agent>` starts a read-only job that reviews a finished one, in the same folder of the repo.
+
+- Why: a [fresh reviewer](https://code.claude.com/docs/en/best-practices) has not seen the reasoning behind the change, and at
+  [Meesho](https://openai.com/business/customer-stories/meesho-code-review-codex) a separate agent checks each finding and leaves out what no code supports.
+- The tool builds the task from `brief.md` and `patch.diff`: the old task without the rules that the tool added, the patch as
+  data, and four questions. The rules are always the last part of `brief.md`, so the cut is at their last heading.
+- The reviewer is not shown the report, the last lines of the writer, the verdict or the check results.
+- It is a job like any other, with its own run folder and verdict. `reviews` in its `result.json` names the first folder, where nothing is written.
+- The tool does not read or grade the findings, start a correction or run the checks. So `answered` exits 0, also with findings.
+- Refused before the start: a job without a patch, a patch over 200 KB, a job from another folder, and an agent that has no known read-only mode.
+- A job made with `--continue` holds only the correction and its own patch, so its review sees only those.
 
 ## Running the agent
 
@@ -120,4 +134,4 @@ The tool never commits. You, or your agent, review the patch and commit.
 
 ## Not built
 
-Review by a second agent, `prove` with a job that looks for files written outside the repo, worktrees, parallel runs, saved lanes.
+`prove` with a job that looks for files written outside the repo, worktrees, parallel runs, saved lanes.

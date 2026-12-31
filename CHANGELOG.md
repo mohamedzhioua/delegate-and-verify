@@ -2,6 +2,16 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## 0.5.0 - Unreleased
+
+### Added
+
+- `run --review <run folder> --to <agent>`: a second opinion on a finished job. The agent gets the task and the patch, not the first agent's report, and may not change a file. The tool does not judge its findings.
+
+### Changed
+
+- "Look at these first" says if a test file is new, changed or deleted.
+
 ## 0.4.0 - 2026-12-31
 
 ### Added

@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { adapters, commandAdapter } from './adapters/index.mjs';
 import { READ_ON } from './adapters/documented.mjs';
 import { findProgram, watch } from './process.mjs';
 import { prove } from './prove.mjs';
+import { checkFolder, readReview, readResult } from './review.mjs';
 import { exitCodeFor, runJob } from './run.mjs';
 import { UsageError, cleanEnv } from './snapshot.mjs';
 
@@ -22,6 +23,7 @@ const HELP = `delegate-and-verify: give a coding task to any coding agent and ge
   delegate-and-verify run --to codex "median() is wrong for an even count of numbers" --allow "src/**" --check "npm test"
   delegate-and-verify run --to claude --brief task.md --allow src/billing --check "npm test"
   delegate-and-verify run --to codex --read-only "Why does the login test fail?"
+  delegate-and-verify run --review <run folder> --to claude
   delegate-and-verify run --to command --brief task.md --check "npm test" -- my-agent --file "{brief}"
   delegate-and-verify tools
   delegate-and-verify prove --to codex
@@ -37,6 +39,8 @@ ${notRunNames()}
   --check <command>      a command that must exit 0 after the job; repeat for more
   --read-only            ask a question; any changed file is a problem (refused when we know no way that cannot edit)
   --continue <run folder>  go on in the session of an earlier job (Codex and Claude Code), for a correction
+  --review <run folder>  let the agent named with --to review an earlier job: it gets the task and the patch, not the report,
+                         and may not change a file; without a task text, --brief, --allow, --check and --continue
   --cd <folder>          work in this folder (default: here)
   --timeout <time>       stop the agent after this long (default 60m)
   --silence <time>       stop the agent when it prints nothing for this long (default 10m for Codex and Claude Code, off for all others; 0 = off)
@@ -58,7 +62,7 @@ const OPTIONS = {
   to: { type: 'string' }, brief: { type: 'string' }, allow: { type: 'string', multiple: true }, check: { type: 'string', multiple: true },
   'read-only': { type: 'boolean' }, cd: { type: 'string' }, timeout: { type: 'string' }, silence: { type: 'string' }, 'check-timeout': { type: 'string' },
   'no-baseline': { type: 'boolean' }, model: { type: 'string' }, effort: { type: 'string' }, out: { type: 'string' }, name: { type: 'string' },
-  continue: { type: 'string' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
+  continue: { type: 'string' }, review: { type: 'string' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
 };
 
 export function parseTime(text, option) {
@@ -82,15 +86,12 @@ function pickAdapter(to, command) {
 
 // The session of an earlier job, from its result.json.
 function readSession(folder, to, cwd) {
-  let old;
-  try { old = JSON.parse(readFileSync(join(folder, 'result.json'), 'utf8')); } catch { throw new UsageError(`${folder} has no result.json, so there is no job to continue.`); }
+  const old = readResult(folder, 'continue');
   const { id, session } = old.agent ?? {};
   if (!adapters[id]?.canContinue) throw new UsageError(`A job of ${old.agent?.name ?? 'this agent'} cannot be continued. Start a new job and say what is wrong.`);
   if (to && to !== id) throw new UsageError(`That job was done by ${id}, so it cannot continue with ${to}.`);
   if (typeof session !== 'string' || !/^\w[\w-]*$/.test(session)) throw new UsageError('That job has no session to continue. Start a new job.');
-  if (!old.folder) throw new UsageError('That job was made by version 0.1, which did not save its folder. Start a new job.');
-  const same = (path) => (process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path));
-  if (same(old.folder) !== same(cwd)) throw new UsageError(`That job ran in ${old.folder}. Continue it there (--cd).`);
+  checkFolder(old, cwd, 'Continue');
   return { to: id, session };
 }
 
@@ -163,8 +164,13 @@ async function main(argv) {
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => abort.abort());
   const log = (text) => console.error(`[delegate-and-verify] ${text}`);
   const cwd = resolve(v.cd ?? '.');
+  if (v.review !== undefined) {
+    if (action === 'prove') throw new UsageError('--review is only for run.');
+    if (rest.length || ['brief', 'allow', 'check', 'continue'].some((name) => v[name] !== undefined)) throw new UsageError('--review writes the task itself and allows no change, so it takes no task text, --brief, --allow, --check or --continue.');
+  }
   const old = v.continue === undefined ? null : readSession(resolve(v.continue), v.to, cwd);
   if (old && action === 'prove') throw new UsageError('--continue is only for run.');
+  const review = v.review === undefined ? null : readReview(resolve(v.review), cwd);
   const adapter = pickAdapter(old?.to ?? v.to, command);
   const shared = { adapter, model: v.model, effort: v.effort, signal: abort.signal, log };
 
@@ -177,15 +183,16 @@ async function main(argv) {
 
   if (rest.length > 1) throw new UsageError(`The task arrived in ${rest.length} pieces, so nothing was started. Quotes inside a task confuse some shells: put the task in a file and use --brief <file>.`);
   if (rest.length && v.brief) throw new UsageError('Give the task once: as text, or with --brief.');
-  let brief = rest[0];
+  let brief = review?.brief ?? rest[0];
   if (v.brief) {
     try { brief = v.brief === '-' ? readStdin() : readFileSync(v.brief, 'utf8'); } catch { throw new UsageError(`Could not read the task file ${v.brief}.`); }
   }
   const time = (key) => (v[key] === undefined ? undefined : parseTime(v[key], `--${key}`));
   const result = await runJob({
-    ...shared, brief, cwd, session: old?.session, allow: v.allow, checks: v.check, readOnly: v['read-only'], baseline: !v['no-baseline'],
+    ...shared, brief, cwd, session: old?.session, reviews: review?.folder, allow: v.allow, checks: v.check, readOnly: review ? true : v['read-only'], baseline: !v['no-baseline'],
     timeoutMs: time('timeout'), silenceMs: time('silence'), checkTimeoutMs: time('check-timeout'), out: v.out,
   });
+  if (review) console.log(plain(`Review of ${review.folder}: written by ${review.writer}, verdict ${review.verdict}, reviewed by ${adapter.name}`));
   console.log(render(result));
   process.exitCode = exitCodeFor(result.verdict);
 }
