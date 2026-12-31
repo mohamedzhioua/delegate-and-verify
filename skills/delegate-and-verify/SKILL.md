@@ -1,11 +1,10 @@
 ---
 name: delegate-and-verify
 description: >-
-  Hand a coding task or a question to another coding agent (Codex, Claude Code, Copilot, Cursor, or any agent with a command line) and
-  get back proof of what it really did: the exact files changed, whether they stay inside the allowed files, and the
-  result of the user's own checks. Use when the user asks to delegate, for example "have Codex fix this", "ask Claude to
-  write the tests", "give this to another agent", "get a second opinion from Codex". Do not use for a task that is
-  quicker to do directly, or when the user did not ask for another agent.
+  Hand a coding task or a question to another coding agent (Codex, Claude Code or any agent with a command line), then check
+  the result: files changed, files allowed, the user's own checks, one verdict. Use when the user wants another agent to do
+  or review something, such as "have Codex fix this" or "get a second opinion from Claude". Not for your own subagents, and
+  not when the user did not ask for another agent.
 license: MIT
 compatibility: Needs Node 20 or later, Git 2.31 or later, and the other agent installed and signed in.
 ---
@@ -25,11 +24,12 @@ The other agent sees only your text and the repo, not this conversation. Always 
 task break in some shells. Save it in the system temp folder (`$env:TEMP` or `/tmp`), not in the repo:
 
 - the goal, and how it behaves today
-- what must be true at the end, with exact values or examples
+- **Done when:** what must be true at the end, with exact values or examples
 - what must stay as it is
 - facts from this conversation it cannot find in the repo
 
-One task per job. Find the project's real check commands first (package.json, Makefile, CI files, AGENTS.md).
+One task per job. Find the project's real check commands first (package.json, Makefile, CI files, AGENTS.md). If none of them
+fails today, also ask for a test that fails without the change: a check that was green before proves little.
 
 ## 2. Start it
 
@@ -69,7 +69,7 @@ Do not change files in the repo while a job runs: your edits would count as the 
 
 | Verdict | What to do |
 |---|---|
-| `checks_passed` | Go to step 4. It does not mean the change is correct. |
+| `checks_passed` | Go to step 4. It does not mean the change is correct, and less so when every check passed before the job too. |
 | `unverified` | Nothing shows that it works. Run a check yourself, then step 4. |
 | `checks_failed` | Read the check log in the run folder. Decide between a new job with the error and fixing it yourself. |
 | `out_of_scope` | Files outside `--allow` changed, so the checks did not run. Look at each one before you run anything. |

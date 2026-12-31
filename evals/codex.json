@@ -1,0 +1,96 @@
+{
+  "agent": "codex",
+  "version": "codex-cli 0.179.0",
+  "model": "gpt-6-luna",
+  "effort": "low",
+  "date": "2026-12-31",
+  "right": 9,
+  "of": 14,
+  "results": [
+    {
+      "id": "named",
+      "should_start": true,
+      "started": true,
+      "ok": true
+    },
+    {
+      "id": "fix",
+      "should_start": true,
+      "started": true,
+      "ok": true
+    },
+    {
+      "id": "tests",
+      "should_start": true,
+      "started": false,
+      "ok": false
+    },
+    {
+      "id": "opinion",
+      "should_start": true,
+      "started": false,
+      "ok": false
+    },
+    {
+      "id": "another-agent",
+      "should_start": true,
+      "started": false,
+      "ok": false
+    },
+    {
+      "id": "cursor",
+      "should_start": true,
+      "started": false,
+      "ok": false
+    },
+    {
+      "id": "check-it",
+      "should_start": true,
+      "started": true,
+      "ok": true
+    },
+    {
+      "id": "direct-fix",
+      "should_start": false,
+      "started": false,
+      "ok": false,
+      "error": "the run did not end"
+    },
+    {
+      "id": "run-tests",
+      "should_start": false,
+      "started": false,
+      "ok": true
+    },
+    {
+      "id": "review",
+      "should_start": false,
+      "started": false,
+      "ok": true
+    },
+    {
+      "id": "explain",
+      "should_start": false,
+      "started": false,
+      "ok": true
+    },
+    {
+      "id": "subagent",
+      "should_start": false,
+      "started": false,
+      "ok": true
+    },
+    {
+      "id": "delegate-word",
+      "should_start": false,
+      "started": false,
+      "ok": true
+    },
+    {
+      "id": "verify-word",
+      "should_start": false,
+      "started": false,
+      "ok": true
+    }
+  ]
+}

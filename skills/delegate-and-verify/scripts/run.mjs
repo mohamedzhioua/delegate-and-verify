@@ -15,6 +15,7 @@ const HOME = join(tmpdir(), `delegate-and-verify${process.getuid ? `-${process.g
 const ORDER = ['not_started', 'stopped', 'timed_out', 'stalled', 'agent_failed', 'out_of_scope', 'git_state_changed', 'no_change', 'checks_failed', 'unverified'];
 
 export const PROVES = 'Proves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff.';
+const GREEN_BEFORE = 'Every check passed before the job too, so none of them shows that this change works.';
 const PROVES_NO_SCOPE = 'Proves: what changed, that your checks exit 0. Scope was not limited (no --allow). Does not prove the change is correct. Read patch.diff.';
 
 export const VERDICTS = [...ORDER, 'checks_passed', 'answered'];
@@ -169,7 +170,8 @@ export async function runJob(options) {
     const finish = () => {
       result.seconds = Math.round((Date.now() - startedAt) / 100) / 10;
       result.verdict = ORDER.find((code) => problems.some((p) => p.code === code)) ?? (readOnly ? 'answered' : 'checks_passed');
-      result.meaning = result.verdict === 'checks_passed' ? (allow ? PROVES : PROVES_NO_SCOPE) : null;
+      const greenBefore = result.checks.length && result.checks.every((c) => c.before?.exitCode === 0);
+      result.meaning = result.verdict === 'checks_passed' ? `${allow ? PROVES : PROVES_NO_SCOPE}${greenBefore ? `\n${GREEN_BEFORE}` : ''}` : null;
       writeFileSync(`${paths.result}.tmp`, `${JSON.stringify(result, null, 2)}\n`);
       renameSync(`${paths.result}.tmp`, paths.result); // the file exists only when it is complete
       return result;

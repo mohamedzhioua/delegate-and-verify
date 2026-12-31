@@ -33,6 +33,12 @@ Last lines from the agent
 
 [Web page](https://mohamedzhioua.github.io/delegate-and-verify/) · [Install](#install-in-your-agent) · [Verdicts](#reading-the-output) · [What was tested](#what-was-tested) · [Limits](#limits)
 
+## Why not trust the answer?
+
+Anthropic's guide for Claude Code says it in one sentence: ["All tests pass" on its own tells you very little](https://code.claude.com/docs/en/best-practices). It tells you to ask for the evidence. OpenAI's guide for Codex suggests a ["Done when"](https://developers.openai.com/codex/learn/best-practices) line in the task.
+
+This tool does both. `--check` and `--allow` say what must be true, and the tool looks for itself. It is not made or approved by either company.
+
 ## A real job
 
 This is the job in the film. `slug()` should turn `A b c` into `a-b-c`, but it replaces only the first space. Codex may change only `src/`, and `npm test` must pass:
@@ -101,7 +107,7 @@ Exit code 2 means that the command had a mistake, or that the tool cannot handle
 **`checks_passed` does not mean the change is correct.** It means what the table says. Read the patch: the last line of the output, `Saved in <folder>`, names the folder with `patch.diff`.
 
 - **Your unfinished work is safe to have.** The saved patch holds only what this job changed.
-- **"Failed before, passes now"** is the strongest line. Each check runs before the job too.
+- **"Failed before, passes now"** is the strongest line. Each check runs before the job too. If all of them passed before, the output says that they do not show that the change works.
 - **"Look at these first"** appears when the agent changed test files or check settings, because a green check means less when the test was edited.
 - **"Changed while the checks ran"** appears when your checks wrote files. They are not in the patch and do not change the verdict.
 - **Every job is saved** in a folder outside your repo: `result.json` for scripts and, as far as the job got, the patch, the agent's report and the log of every check.
