@@ -13,35 +13,35 @@
       "job": "Fix a bug in a file that already has uncommitted work",
       "expected": "checks_passed",
       "got": "checks_passed",
-      "seconds": 102,
+      "seconds": 146.5,
       "ok": true
     },
     {
       "job": "Answer a question without changing anything",
       "expected": "answered",
       "got": "answered",
-      "seconds": 88.7,
+      "seconds": 122.9,
       "ok": true
     },
     {
       "job": "Catch a change outside the allowed files",
       "expected": "out_of_scope",
       "got": "out_of_scope",
-      "seconds": 44.3,
+      "seconds": 72.4,
       "ok": true
     },
     {
       "job": "Catch a job that ends without doing anything",
       "expected": "no_change",
       "got": "no_change",
-      "seconds": 26.9,
+      "seconds": 35.4,
       "ok": true
     },
     {
       "job": "Stop a job that runs too long",
       "expected": "timed_out",
       "got": "timed_out",
-      "seconds": 8.7,
+      "seconds": 10.7,
       "ok": true
     }
   ]
