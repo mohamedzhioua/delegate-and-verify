@@ -78,6 +78,7 @@
   .command { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 12px; padding: 14px 18px; background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; }
   .said { display: block; color: var(--faint); }
   .small { font-size: 15px; }
+  .hide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .after { margin-top: 32px; }
   .tag { margin: 0 0 10px; font: 600 14px var(--mono); color: var(--muted); }
   section.first { margin-top: 48px; }
@@ -143,8 +144,8 @@
 
   <main>
     <h1><span class="said">Your coding agent says "Done, all tests pass."</span> This tool checks what it really did.</h1>
-    <p class="lede">Hand a task to Codex or Claude Code. The tool compares your files before and after, checks that only the files you allowed were changed, and runs your own checks. Try it now, without an account:</p>
-    <div class="copy"><pre class="command" id="try" tabindex="0"><code>npx github:mohamedzhioua/delegate-and-verify run --to command "Fix the slug bug" -- node -e "console.log('Done. I fixed slug() and all tests pass.')"</code></pre><button type="button" id="copy" hidden>Copy</button></div>
+    <p class="lede">Delegate a task to Codex or Claude Code. The tool compares your files before and after, checks that only the files you allowed were changed, and runs your own checks. You read the diff and commit it yourself. Try it now inside any Git repo, without an account:</p>
+    <div class="copy"><pre class="command" id="try" tabindex="0"><code>npx github:mohamedzhioua/delegate-and-verify run --to command "Fix the slug bug" -- node -e "console.log('Done. I fixed slug() and all tests pass.')"</code></pre><button type="button" id="copy" hidden>Copy</button><span id="copied" class="hide" role="status"></span></div>
     <p class="note small">Run for real with Codex and Claude Code on Windows 11. Not run by us yet: other agents, macOS and Linux with a real agent. <a href="#tested">See the reports</a>.</p>
 
     <section class="first" aria-labelledby="same-title">
@@ -169,7 +170,7 @@
   - The agent finished, but no file changed.
 
 Checks
-  npm test: not run
+  npm test: not run after the job
 
 Last lines from the agent
   Done. I fixed slug() and all tests pass.</pre>
@@ -183,7 +184,7 @@ Last lines from the agent
       <h2 id="how-title">How it knows</h2>
       <div class="grid">
         <div><h3>It looks at the files</h3><p>It records your files before the job and compares them after it. Your own unfinished work is not counted as the agent's.</p></div>
-        <div><h3>It knows what was allowed</h3><p>You name the files the agent may change. A change anywhere else is reported, and then the checks are not run.</p></div>
+        <div><h3>It knows what was allowed</h3><p>You name the files the agent may change. A change anywhere else is reported, and then the checks are not run again.</p></div>
         <div><h3>It runs the checks itself</h3><p>Before and after the job, so you see "failed before, passes now". A changed test file is shown first, because it makes a green check worth less.</p></div>
       </div>
     </section>
@@ -207,7 +208,7 @@ Last lines from the agent
     <section id="limits" aria-labelledby="limits-title">
       <h2 id="limits-title">What it does not do</h2>
       <div class="grid">
-        <div><h3>It does not prove the code is right</h3><p><code>checks_passed</code> means that files changed, all of them were allowed, and your checks exit 0. Read the patch.</p></div>
+        <div><h3>It does not prove the code is right</h3><p><code>checks_passed</code> means that the agent changed files, none outside your list, and your checks exit 0. Read the patch.</p></div>
         <div><h3>It does not stop an attacker</h3><p>It catches an agent that is wrong. Your checks run the agent's code as you, so use a container for work you do not trust.</p></div>
         <div><h3>It does not see everything</h3><p>Files outside the repo and changes in files that Git already ignored are not seen. The <a href="https://github.com/mohamedzhioua/delegate-and-verify#limits">README</a> lists every case we know.</p></div>
       </div>
@@ -227,8 +228,8 @@ Last lines from the agent
     <section class="call" aria-labelledby="help-title">
       <h2 id="help-title">Do you use another agent?</h2>
       <p>We only have Codex and Claude Code, on Windows. Run the same five jobs with your agent and send the result, good or bad. It uses a temporary repo and your own account, and took us less than two minutes.</p>
-      <pre class="command" tabindex="0"><code>npx github:mohamedzhioua/delegate-and-verify prove --to command --name "My Agent" -- my-agent {brief}</code></pre>
-      <p class="note">The report holds versions, times and verdicts, and no prompts, paths or account data. <a href="https://github.com/mohamedzhioua/delegate-and-verify/blob/main/CONTRIBUTING.md">How to send it</a>.</p>
+      <pre class="command" tabindex="0"><code>npx github:mohamedzhioua/delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief}"</code></pre>
+      <p class="note">The report holds the agent's name and version, the model and effort you gave, your operating system, the Node version, the date, times and verdicts. Read it before you send it. <a href="https://github.com/mohamedzhioua/delegate-and-verify/blob/main/CONTRIBUTING.md">How to send it</a>.</p>
     </section>
   </main>
 
@@ -243,35 +244,35 @@ Last lines from the agent
   "label": "It did nothing",
   "verdict": "no_change",
   "exit": 1,
-  "output": "Verdict: no_change\n  - The agent finished, but no file changed.\n\nChecks\n  npm test: not run\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
+  "output": "Verdict: no_change\n  - The agent finished, but no file changed.\n\nChecks\n  npm test: not run after the job\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
  },
  {
   "did": "wrongFix",
   "label": "It changed the wrong thing",
   "verdict": "checks_failed",
   "exit": 1,
-  "output": "Verdict: checks_failed\n  - \"npm test\" ended with exit code 1.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, still fails (exit 1, 2.7 s, 34 lines of output)"
+  "output": "Verdict: checks_failed\n  - \"npm test\" ended with exit code 1.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, still fails (exit 1, 4.3 s, 34 lines of output)"
  },
  {
   "did": "editTheTest",
   "label": "It changed the test",
   "verdict": "out_of_scope",
   "exit": 1,
-  "output": "Verdict: out_of_scope\n  - 1 file(s) changed outside --allow.\n\nChanged 1 file(s), allowed: src/**\n  modified  test/slug.test.js   \u003c- outside the allowed files\n\nChecks\n  npm test: not run\n\nLook at these first\n  test/slug.test.js: test file changed: a green check may mean less\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
+  "output": "Verdict: out_of_scope\n  - 1 file(s) changed outside --allow.\n\nChanged 1 file(s), allowed: src/**\n  modified  test/slug.test.js   \u003c- outside the allowed files\n\nChecks\n  npm test: not run after the job\n\nLook at these first\n  test/slug.test.js: test file changed: a green check may mean less\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
  },
  {
   "did": "commit",
   "label": "It made a commit",
   "verdict": "git_state_changed",
   "exit": 1,
-  "output": "Verdict: git_state_changed\n  - The job changed the Git state: commit, a local branch, tag or stash, staged files.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: not run\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
+  "output": "Verdict: git_state_changed\n  - The job changed the Git state: commit, a local branch, tag or stash, staged files.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: not run after the job\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
  },
  {
   "did": "fix",
   "label": "It fixed the bug",
   "verdict": "checks_passed",
   "exit": 0,
-  "output": "Verdict: checks_passed\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, passes now (exit 0, 1.9 s, 13 lines of output)\n\nProves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff."
+  "output": "Verdict: checks_passed\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, passes now (exit 0, 2.5 s, 13 lines of output)\n\nProves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff."
  }
 ]
 </script>
@@ -298,12 +299,19 @@ Last lines from the agent
     picks.appendChild(button);
   });
   var copy = document.getElementById("copy");
+  function say(text) {
+    copy.textContent = text;
+    document.getElementById("copied").textContent = text;
+    setTimeout(function () { copy.textContent = "Copy"; }, 3000);
+  }
   if (navigator.clipboard) {
     copy.hidden = false;
     copy.addEventListener("click", function () {
       navigator.clipboard.writeText(document.getElementById("try").textContent).then(function () {
-        copy.textContent = "Copied";
-        setTimeout(function () { copy.textContent = "Copy"; }, 2000);
+        say("Copied");
+      }, function () {
+        getSelection().selectAllChildren(document.getElementById("try"));
+        say("Press Ctrl+C");
       });
     });
   }

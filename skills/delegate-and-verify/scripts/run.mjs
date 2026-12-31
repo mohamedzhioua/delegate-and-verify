@@ -159,7 +159,7 @@ export async function runJob(options) {
     const result = {
       schema: SCHEMA, verdict: null, problems, startedAt: new Date().toISOString(), seconds: 0,
       agent: { id: adapter.id, name: adapter.name, model: model ?? null, effort: effort ?? null, session: null, pid: null, exitCode: null, ended: null, seconds: 0, usage: null },
-      scope: allow, readOnly, files: [], outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run', before: null, after: null })), runDir, paths,
+      scope: allow, readOnly, files: [], outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
     };
     const startedAt = Date.now();
     const finish = () => {

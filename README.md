@@ -2,7 +2,9 @@
 
 **Your coding agent says "Done, all tests pass." This tool checks what it really did.**
 
-Hand a task to Codex or Claude Code, from your terminal or from inside the other agent. The tool does not ask the agent how it went. It compares your files before and after, checks that only the files you allowed were changed, runs your own checks, and prints one verdict with an exit code.
+Delegate a coding task to Codex or Claude Code, from your terminal or from inside the other agent. Get proof of what it really did, read the diff, and commit it yourself. The tool never commits.
+
+It does not ask the agent how it went. It compares your files before and after, checks that only the files you allowed were changed, runs your own checks, and prints one verdict with an exit code.
 
 ![A small robot says 'Done! All tests pass.' in a dashed speech bubble marked claim. Beside it, a second robot holds a magnifying glass over a receipt marked proof. It shows 0 changed files, exit code 1 and the stamp no_change.](https://raw.githubusercontent.com/mohamedzhioua/delegate-and-verify/main/docs/assets/hero.svg)
 
@@ -15,7 +17,7 @@ Hand a task to Codex or Claude Code, from your terminal or from inside the other
 
 ## Try it
 
-Run this in any Git repo. The "agent" here is one line of Node that says it is done and changes nothing, so you need no account:
+Run this inside any Git repo (`git init` makes one in an empty folder). The "agent" here is one line of Node that says it is done and changes nothing, so you need no account:
 
 ```bash
 npx github:mohamedzhioua/delegate-and-verify run --to command "Fix the slug bug" -- node -e "console.log('Done. I fixed slug() and all tests pass.')"
@@ -47,7 +49,7 @@ Checks
 Proves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff.
 ```
 
-This is the output of a real run with codex-cli 0.179.0 and `gpt-6-luna` at low effort, on Windows 11. It took about five minutes.
+This is the output of a [real run](docs/example-codex-run.json) with codex-cli 0.179.0 and `gpt-6-luna` at low effort, on Windows 11. It took about five minutes.
 
 You need Node 20 or later, Git 2.31 or later, and the agent you name, installed and signed in. The npm package is not published yet, so `npx` takes the tool from GitHub, and each start takes some seconds longer.
 
@@ -55,11 +57,11 @@ You need Node 20 or later, Git 2.31 or later, and the agent you name, installed 
 
 | Verdict | Meaning | Exit code |
 |---|---|---|
-| `checks_passed` | Files changed, all of them allowed, and every check exits 0 | 0 |
+| `checks_passed` | The agent changed files, none of them outside `--allow` (if you gave it), and every check exits 0 | 0 |
 | `answered` | A question was answered and no file changed | 0 |
 | `unverified` | Files changed, but nothing shows that they work, for example because you gave no `--check` | 3 |
 | `no_change` | The agent finished and changed nothing, whatever it says | 1 |
-| `out_of_scope` | It changed a file outside `--allow`. The checks are not run | 1 |
+| `out_of_scope` | It changed a file outside `--allow`. The checks are not run again after the job | 1 |
 | `checks_failed` | A check fails | 1 |
 | `git_state_changed` | It staged, committed, switched branch, or touched Git settings, ignore rules or hooks | 1 |
 | `stalled` | It printed nothing for too long and was stopped (see [Limits](#limits)) | 1 |
@@ -75,7 +77,8 @@ Exit code 2 means that the command had a mistake, or that the tool cannot handle
 - **Your unfinished work is safe to have.** The saved patch holds only what this job changed.
 - **"Failed before, passes now"** is the strongest line. Each check runs before the job too.
 - **"Look at these first"** lists changed test files and check settings, because a green check means less when the test was edited.
-- **Every job is saved** in a folder outside your repo: the patch, the agent's report, the log of every check, and a `result.json` for scripts.
+- **"Changed while the checks ran"** lists files that your checks wrote. They are not in the patch and do not change the verdict.
+- **Every job is saved** in a folder outside your repo: `result.json` for scripts and, as far as the job got, the patch, the agent's report and the log of every check.
 
 The [web page](https://mohamedzhioua.github.io/delegate-and-verify/) shows five jobs where the agent gives the same answer and the truth is different each time.
 
@@ -107,10 +110,10 @@ This is one run of five small jobs for each agent. Older versions were not run.
 
 We also used the skill for real in both directions, from the request to the review. There is no report file for this. From Claude Code to Codex it worked. From Codex to Claude Code it worked with `gpt-6.2-sol`, on the second try: the first was refused because the request did not say that the files may be shared. With the small `gpt-6-luna` as the agent that hands over the work, four tries did not get the job started.
 
-**Do you use another agent, or macOS or Linux? Please run this and send the result, good or bad.** It runs the same five jobs in a temporary repo, on your own account. It took less than two minutes for us. The report holds no prompts, paths or account data. See [CONTRIBUTING.md](CONTRIBUTING.md).
+**Do you use another agent, or macOS or Linux? Please run this and send the result, good or bad.** It runs the same five jobs in a temporary repo, on your own account. It took less than two minutes for us. The report holds the agent's name and version, the model and effort you gave, your operating system, the Node version, the date, times and verdicts. Read it before you send it. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
-npx github:mohamedzhioua/delegate-and-verify prove --to command --name "My Agent" -- my-agent {brief}
+npx github:mohamedzhioua/delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief}"
 ```
 
 ## Commands
@@ -146,7 +149,7 @@ It starts Git, the agent you name, your checks through your shell and, on Window
 - **Codex** runs in its `workspace-write` sandbox and asks no approval questions.
 - **Claude Code** gets file tools only, no shell, and does not load your user, project or local settings. Settings managed by an organisation still apply.
 
-The tool itself never commits and writes nothing to your repo. The agent and your checks do.
+The tool itself never commits, and `run` keeps its own files outside your repo. The agent and your checks write to it. So does `prove`, which puts its report in the folder you are in, and Git LFS may write to `.git/lfs`.
 
 ## Thanks
 

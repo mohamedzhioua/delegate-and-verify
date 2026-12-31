@@ -33,7 +33,10 @@ jobs:
       - name: The packed tool runs the first README command
         shell: bash
         run: |
+          status=0
           package="$PWD/$(npm pack --silent)"
           cd "$(mktemp -d)" && git init -q
-          npx --yes --package "$package" delegate-and-verify run --to command "Fix the slug bug" -- node -e "console.log('Done. I fixed slug() and all tests pass.')" | tee output.txt || true
+          npx --yes --package "$package" delegate-and-verify run --to command "Fix the slug bug" -- node -e "console.log('Done. I fixed slug() and all tests pass.')" > output.txt || status=$?
+          cat output.txt
+          test "$status" = 1
           head -1 output.txt | grep -qx "Verdict: no_change"

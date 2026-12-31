@@ -1,4 +1,4 @@
-// Five small real jobs with one agent, in a temporary repo. The report holds no paths, prompts or account data.
+// Five small real jobs with one agent, in a temporary repo. The report holds only the fields built in prove() below.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { platform, release, tmpdir } from 'node:os';
@@ -110,6 +110,6 @@ export async function prove({ adapter, name, model, effort, out, signal, log }) 
   const passed = report.jobs.filter((j) => j.ok).length;
   const file = out ?? resolve(`prove-${(name ?? adapter.id).toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${platform()}.json`);
   writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
-  console.log(`\n${passed} of ${JOBS.length} jobs ended as expected.\nReport: ${file}\nIt holds versions, times and verdicts only. To share it, open a pull request that adds it to evidence/.`);
+  console.log(`\n${passed} of ${JOBS.length} jobs ended as expected.\nReport: ${file}\nIt holds the name, version, model and effort of the agent, your system, the date, times and verdicts. Read it, then open a pull request that adds it to evidence/.`);
   return passed === JOBS.length;
 }

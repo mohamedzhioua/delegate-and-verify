@@ -112,7 +112,7 @@ The tool never commits. You, or your agent, review the patch and commit.
   npm package points to the same files. One copy.
 - Tests use a fake agent that behaves badly on purpose: writes nothing, writes outside the scope, hangs, goes silent,
   commits, leaves a child process, edits a file that was already modified. CI on Windows, macOS and Linux.
-- `prove` runs its five jobs side by side, each in its own repo. Its report holds versions, times and verdicts only.
+- `prove` runs its five jobs side by side, each in its own repo. Its report holds the name, version, model and effort of the agent, the system, the date, times and verdicts.
 
 ## Not in v0.1
 

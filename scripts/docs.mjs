@@ -1,6 +1,6 @@
 // Keeps the README and the web page true: runs the tool for real and compares what they show with what it prints.
 //   node scripts/docs.mjs          write the real output and the evidence table into docs/index.html
-//   node scripts/docs.mjs --check  change nothing, exit 1 if the page or the README is out of date
+//   node scripts/docs.mjs --check  change nothing, exit 1 if the page or the README says something wrong
 import { exec, execFile, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -78,12 +78,10 @@ const systemName = (os) => {
   if (system === 'win32') return Number(release.split('.')[2]) >= 22000 ? 'Windows 11' : 'Windows 10';
   return { darwin: 'macOS', linux: 'Linux' }[system] ?? system;
 };
-function evidenceRows() {
-  return reports().map((r) => {
+const evidenceRows = () => reports().map((r) => {
     const slowest = Math.max(...r.jobs.map((j) => j.seconds));
     return `          <tr><td>${escape(r.agent)}</td><td>${escape(r.version)}</td><td>${escape(r.model)}, ${escape(r.effort)}</td><td>${escape(systemName(r.os))}</td><td>${r.date}</td><td>${passed(r)}</td><td>${Math.round(slowest)} s</td><td><a href="https://github.com/mohamedzhioua/delegate-and-verify/blob/main/evidence/${r.file}">report</a></td></tr>`;
-  }).join('\n');
-}
+});
 
 function between(text, name, value) {
   const pattern = new RegExp(`(<!-- ${name} -->\\n)[\\s\\S]*?( *<!-- /${name} -->)`);
@@ -96,21 +94,30 @@ export async function docs({ check }) {
   const [demos, first] = await Promise.all([runDemos(), runTry()]);
   const page = read('docs/index.html');
   const old = JSON.parse(/<script id="demos" type="application\/json">\n([\s\S]*?)\n<\/script>/.exec(page)[1].replaceAll('\\u003c', '<'));
-  const same = old.length === demos.length && demos.every((d, i) => d.label === old[i].label && d.exit === old[i].exit && stable(d.output) === stable(old[i].output));
-  let next = between(page, 'evidence', evidenceRows());
-  if (!same) next = between(next, 'demos', `<script id="demos" type="application/json">\n${JSON.stringify(demos, null, 1).replaceAll('<', '\\u003c')}\n</script>`);
-  if (next !== page) {
-    if (check) problems.push('docs/index.html is out of date. Run: node scripts/docs.mjs');
-    else writeFileSync(join(root, 'docs/index.html'), next);
+  const same = old.length === demos.length && demos.every((d, i) => d.label === old[i].label && d.verdict === old[i].verdict && d.exit === old[i].exit && stable(d.output) === stable(old[i].output));
+  const rows = evidenceRows();
+  if (check) {
+    if (!same) problems.push('docs/index.html does not show the real output. Run: node scripts/docs.mjs');
+    // A new report is welcome alone: the maintainer adds it to the page and the README. A wrong row is a problem.
+    for (const row of page.match(/^ *<tr><td>.*$/gm) ?? []) if (!rows.includes(row)) problems.push(`docs/index.html has a line that no report supports. Run: node scripts/docs.mjs\n${row}`);
+  } else {
+    let next = between(page, 'evidence', rows.join('\n'));
+    if (!same) next = between(next, 'demos', `<script id="demos" type="application/json">\n${JSON.stringify(demos, null, 1).replaceAll('<', '\\u003c')}\n</script>`);
+    if (next !== page) writeFileSync(join(root, 'docs/index.html'), next);
   }
 
   const readme = read('README.md');
   if (!readme.includes(`\`\`\`bash\n${NPX} ${TRY}\n\`\`\`\n\n\`\`\`text\n${first}\n\`\`\``)) problems.push(`README.md must show this command and its real output:\n${NPX} ${TRY}\n\n${first}`);
   if (!page.includes(`<code>${NPX} ${TRY}</code>`)) problems.push(`docs/index.html must show this command:\n${NPX} ${TRY}`);
-  for (const r of reports()) {
-    const row = readme.split('\n').find((l) => l.startsWith('|') && l.includes(`evidence/${r.file}`));
-    if (!row?.includes(passed(r)) || !row.includes(r.version.replace(/ \(.*\)$/, ''))) problems.push(`README.md has no correct line for evidence/${r.file}`);
+  const byFile = new Map(reports().map((r) => [r.file, r]));
+  for (const line of readme.split('\n')) {
+    const file = /^\|.*\(evidence\/([^)]+)\)/.exec(line)?.[1];
+    if (!file) continue;
+    const r = byFile.get(file);
+    if (!r || !line.includes(passed(r)) || !line.includes(r.version.replace(/ \(.*\)$/, '')) || !line.includes(`\`${r.model}\``)) problems.push(`README.md has a line that evidence/${file} does not support:\n${line}`);
+    byFile.delete(file);
   }
+  if (!check) for (const file of byFile.keys()) problems.push(`Add a line for evidence/${file} to README.md.`);
   return problems;
 }
 

@@ -25,7 +25,7 @@ describe('verdicts', { concurrency: 6 }, () => {
     const r = await job(dir, ['write', 'src/a.txt', '1', 'other/b.txt', '1'], { allow: ['src/**'], checks: [CHECK], baseline: false });
     assert.equal(r.verdict, 'out_of_scope');
     assert.deepEqual(r.outOfScope, ['other/b.txt']);
-    assert.equal(r.checks[0].state, 'not run');
+    assert.equal(r.checks[0].state, 'not run after the job');
     assert.equal(existsSync(join(dir, 'marker')), false);
   });
 
@@ -99,7 +99,7 @@ describe('verdicts', { concurrency: 6 }, () => {
   it('unverified: the repo cannot be read after the job', async () => {
     const r = await job(makeRepo(), ['brokenRepo'], { checks: [CHECK], baseline: false });
     assert.equal(r.verdict, 'unverified');
-    assert.equal(r.checks[0].state, 'not run');
+    assert.equal(r.checks[0].state, 'not run after the job');
   });
 
   it('not_started: the agent is not installed', async () => {

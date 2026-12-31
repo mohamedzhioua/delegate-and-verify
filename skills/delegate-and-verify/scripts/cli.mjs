@@ -13,7 +13,7 @@ const HELP = `delegate-and-verify: give a coding task to any coding agent and ge
   delegate-and-verify run --to codex "median() is wrong for an even count of numbers" --allow "src/**" --check "npm test"
   delegate-and-verify run --to claude --brief task.md --allow src/billing --check "npm test"
   delegate-and-verify run --to codex --read-only "Why does the login test fail?"
-  delegate-and-verify run --to command --brief task.md --check "npm test" -- my-agent --file {brief}
+  delegate-and-verify run --to command --brief task.md --check "npm test" -- my-agent --file "{brief}"
   delegate-and-verify tools
   delegate-and-verify prove --to codex
 
@@ -59,7 +59,7 @@ export function parseTime(text, option) {
 function pickAdapter(to, command) {
   if (!to) throw new UsageError('Say who should do the work: --to codex, --to claude, or --to command -- <any agent command>.');
   if (to === 'command') {
-    if (!command.length) throw new UsageError('--to command needs the agent command after --, for example: --to command -- my-agent --file {brief}');
+    if (!command.length) throw new UsageError('--to command needs the agent command after --, for example: --to command -- my-agent --file "{brief}"');
     return commandAdapter(command);
   }
   if (!Object.hasOwn(adapters, to)) throw new UsageError(`"${to}" is not built in (built in: ${Object.keys(adapters).join(', ')}). Any other agent works with: --to command -- <its command>`);

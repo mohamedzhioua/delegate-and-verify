@@ -1,0 +1,66 @@
+{
+  "note": "The result.json of the Codex example in README.md. Removed: folder paths, session id, process id. Added: the patch.",
+  "task": "slug() only replaces the first space",
+  "version": "codex-cli 0.179.0",
+  "schema": "delegate-and-verify/1",
+  "verdict": "checks_passed",
+  "problems": [],
+  "startedAt": "2026-12-31T15:53:23.326Z",
+  "seconds": 328.1,
+  "agent": {
+    "id": "codex",
+    "name": "OpenAI Codex CLI",
+    "model": "gpt-6-luna",
+    "effort": "low",
+    "exitCode": 0,
+    "ended": "exit",
+    "seconds": 309.2,
+    "usage": {
+      "inputTokens": 135338,
+      "outputTokens": 737
+    }
+  },
+  "scope": [
+    "src/**"
+  ],
+  "readOnly": false,
+  "files": [
+    {
+      "change": "modified",
+      "path": "src/slug.js"
+    }
+  ],
+  "outOfScope": [],
+  "notInspected": [],
+  "newIgnored": [],
+  "changedByChecks": [],
+  "lookAtFirst": [],
+  "checks": [
+    {
+      "command": "npm test",
+      "state": "failed before, passes now",
+      "before": {
+        "exitCode": 1,
+        "ended": "exit",
+        "seconds": 13.2,
+        "outputLines": 34
+      },
+      "after": {
+        "exitCode": 0,
+        "ended": "exit",
+        "seconds": 1.9,
+        "outputLines": 13
+      }
+    }
+  ],
+  "meaning": "Proves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff.",
+  "patch": [
+    "diff --git a/src/slug.js b/src/slug.js",
+    "index 0e4b0f4..514fadf 100644",
+    "--- a/src/slug.js",
+    "+++ b/src/slug.js",
+    "@@ -1 +1 @@",
+    "-export const slug = (text) => text.toLowerCase().replace(' ', '-');",
+    "+export const slug = (text) => text.toLowerCase().replace(/ /g, '-');"
+  ]
+}

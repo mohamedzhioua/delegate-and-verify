@@ -12,7 +12,7 @@ compatibility: Needs Node 20 or later, Git 2.31 or later, and the other agent in
 
 # Delegate and verify
 
-Another agent does the work. The tool in this folder starts it, compares the files before and after, runs the checks and
+Delegate the task, read the diff, commit it yourself. Another agent does the work. The tool in this folder starts it, compares the files before and after, runs the checks and
 prints one verdict. You write the task, read the proof and decide. Never judge the job by what the agent says it did.
 
 `<skill>` below is the folder you read this file from, usually one of these: `.agents/skills/delegate-and-verify`,
@@ -89,9 +89,18 @@ New ignored files, and files changed while the checks ran, are not in it: the ou
 
 ## 5. Decide
 
-- **Good:** tell the user what changed, the verdict and the check results. Commit only if they asked you to.
+- **Good:** tell the user what changed, the verdict and the check results. The tool never commits. You commit only if they asked you to.
 - **Needs a correction:** start a new job. Say what is wrong and what must stay. After two failed corrections, stop and
   tell the user.
 - **Wrong:** ask before you undo anything. The repo may also hold the user's own unfinished work.
 
 Always report the verdict word, the checks with their exit codes, and anything you did not verify.
+
+## Several tasks
+
+One job at a time, in order. Never start two jobs in the same working tree.
+
+1. Cut the work into tasks that can be reviewed and tested alone. Show the list to the user.
+2. Start the next job only after a good verdict and your review of the last patch.
+3. Commit between jobs only if the user asked you to. If not, go on: each patch holds its own job only.
+4. Stop and tell the user when a job fails twice, or when a task needs a decision that is theirs.

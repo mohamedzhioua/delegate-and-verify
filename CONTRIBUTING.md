@@ -6,15 +6,17 @@ We only have Codex and Claude Code. If you use another agent, or macOS or Linux,
 
 ```bash
 npx github:mohamedzhioua/delegate-and-verify prove --to codex
-npx github:mohamedzhioua/delegate-and-verify prove --to command --name "My Agent" -- my-agent --some-flag {brief}
+npx github:mohamedzhioua/delegate-and-verify prove --to command --name "My Agent" -- my-agent --some-flag "{brief}"
 ```
 
-It runs five small real jobs in a temporary repo, on your own account, and writes one JSON file. In our runs it took less than two minutes. The file holds versions,
-your operating system, times and verdicts. It holds no prompts, paths or account data. Read it, then open a pull request
-that adds it to `evidence/`. A report with failures is just as useful: say what happened.
+It runs five small real jobs in a temporary repo, on your own account, and writes one JSON file. In our runs it took less
+than two minutes. The file holds the agent's name and version, the model and effort you gave, your operating system, the Node version, the date, times and verdicts. Read it before you send it.
+
+Then open a pull request that adds this one file to `evidence/`. Nothing else is needed: we add it to the README and the
+page. A report with failures is just as useful: say what happened.
 
 `{brief}` is replaced by the path of a file with the task. Without it, the task goes to the agent's stdin.
-The agent must be able to edit files without asking questions.
+The agent must be able to edit files without asking questions. Keep the quotes around `"{brief}"`: PowerShell needs them.
 
 ## Add an agent
 

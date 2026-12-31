@@ -36,7 +36,9 @@ describe('command line', { concurrency: 6 }, () => {
   });
 
   it('explains a sandbox: Git refuses the folder, or the agent is not found', () => {
-    const owner = cli(makeRepo(), ['run', '--to', 'command', 'x', '--', 'node'], { env: { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } });
+    // Without the machine's own Git settings: some machines trust every folder (safe.directory = *).
+    const env = { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: 'no-such-file' };
+    const owner = cli(makeRepo(), ['run', '--to', 'command', 'x', '--', 'node'], { env });
     assert.equal(owner.status, 2);
     assert.match(owner.stderr, /another user owns it[\s\S]*outside the sandbox/);
     const missing = cli(makeRepo(), ['run', '--to', 'command', 'x', '--', 'no-such-agent-here']);

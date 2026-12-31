@@ -2,7 +2,7 @@
 
 ## A report from `prove`
 
-- [ ] I read the JSON file. It holds versions, times and verdicts, and nothing private.
+- [ ] I read the JSON file, and nothing in it is private.
 - [ ] This pull request adds one file to `evidence/` and changes nothing else.
 - [ ] The run was real, with my own agent and account.
 
