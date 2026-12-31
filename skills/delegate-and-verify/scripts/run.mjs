@@ -4,7 +4,7 @@ import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { SETTINGS, UsageError, changedFiles, cleanEnv, compare, gitState, gitStateChanges, ignoredFiles, openRepo, takeSnapshot, toPattern } from './snapshot.mjs';
-import { NotFound, findProgram, watch } from './process.mjs';
+import { CannotStart, NotFound, findProgram, watch } from './process.mjs';
 
 export const SCHEMA = 'delegate-and-verify/1';
 const MARKER = 'DELEGATE_AND_VERIFY_RUN';
@@ -191,7 +191,7 @@ export async function runJob(options) {
     const result = {
       schema: SCHEMA, verdict: null, problems, startedAt: new Date().toISOString(), seconds: 0,
       agent: { id: adapter.id, name: adapter.name, model: model ?? null, effort: effort ?? null, session: null, pid: null, exitCode: null, ended: null, seconds: 0, usage: null },
-      scope: allow, readOnly, folder: cwd, continues: session, reviews, files: [], outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
+      scope: allow, readOnly, folder: cwd, continues: session, reviews, taskSha256: createHash('sha256').update(text).digest('hex'), files: [], outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
     };
     const startedAt = Date.now();
     const finish = () => {
@@ -209,7 +209,7 @@ export async function runJob(options) {
       program = findProgram(adapter.program);
     } catch (error) {
       if (!(error instanceof NotFound)) throw error;
-      problem('not_started', `${error.message} If it is installed, your commands may run in a sandbox. Run this one again outside the sandbox: in Codex, add sandbox_permissions "require_escalated" to the call.`);
+      problem('not_started', error instanceof CannotStart ? error.message : `${error.message} If it is installed, your commands may run in a sandbox. Then run this one again outside the sandbox, after the user has agreed (SKILL.md, step 2).`);
       return finish();
     }
 

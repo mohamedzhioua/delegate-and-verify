@@ -194,7 +194,7 @@ async function main(argv) {
     ...shared, brief, cwd, session: old?.session, reviews: review?.folder, allow: v.allow, checks: v.check, readOnly: review ? true : v['read-only'], baseline: !v['no-baseline'],
     timeoutMs: time('timeout'), silenceMs: time('silence'), checkTimeoutMs: time('check-timeout'), out: v.out,
   });
-  if (review) console.log(plain(`Review of ${review.folder}: written by ${review.writer}, verdict ${review.verdict}, reviewed by ${adapter.name}`));
+  if (review) console.log(plain(`Review of ${review.folder}: written by ${review.writer}, verdict ${review.verdict}, reviewed by ${adapter.name}`).replaceAll('\n', ' '));
   console.log(render(result));
   process.exitCode = exitCodeFor(result.verdict);
 }

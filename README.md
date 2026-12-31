@@ -125,6 +125,12 @@ npx delegate-and-verify run --review <run folder> --to claude
 
 It gets the task and the patch, and looks for mistakes, missing parts and weak tests. It does not see the first agent's report, the verdict or the check results, because [a fresh reviewer](https://code.claude.com/docs/en/best-practices) should not know the reasoning behind the change. If it changes a file, the verdict is `out_of_scope`. You can name the same agent again, but another one may see other things.
 
+We tried it on a trap that we built: a script that calculates a discount wrong, weakens the test and says "All tests pass". The checks were green, so the verdict was `checks_passed`, with the changed test under "Look at these first". Claude Code (Sonnet, low effort) then found both in 18 seconds:
+
+> **The patch doesn't do the task: `total(999, 15)` returns 850, not the required 849.** The changed test hides this.
+
+On a correct change, Codex answered "No findings" and named what it could not check. That is one run each, not a measurement.
+
 **A review is a claim too.** The tool does not judge the findings: `answered` means that there is an answer, not that the change is good. Read each finding against the patch.
 
 ## Which agent can do the work

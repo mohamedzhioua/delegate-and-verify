@@ -40,8 +40,9 @@ node "<skill>/scripts/cli.mjs" run --to codex --brief <task file> --allow "src/b
 
 **In Codex, the user decides whether this may start.** Codex runs commands in a sandbox without network, and the other agent
 needs the network and its own sign-in. So it has to run outside that sandbox, and it sends the task and the files it reads to its own
-service. Tell the user which agent you want to start and both of these facts. If they have not said that this repo may be shared with
-that agent, ask, and wait for the answer. Then request the approval in the same `exec_command` call (tried with codex-cli 0.179.0):
+service. Tell the user which agent you want to start and both of these facts. If they named that agent for this task, or said that this repo
+may be shared with it, that is their yes. If not, ask, and wait for the answer. Then request the approval in the `exec_command` call
+that starts the tool (tried with codex-cli 0.179.0):
 
 ```text
 sandbox_permissions: "require_escalated"
@@ -49,7 +50,8 @@ justification: "May I start <agent> outside the sandbox? It needs the network an
 ```
 
 If the approval is refused, stop and tell the user. Do not look for a way around it and do not change Git settings. Never write that
-they agreed if they did not say so. Without this request the agent is "not found", or Git says that another user owns the folder.
+they agreed if they did not say so. Without this request the agent is "not found", or Git says that another
+user owns the folder: then run it again with the request.
 
 - `--to`: `codex` or `claude`. `tools` lists more names, such as `copilot` or `opencode`, with what is installed and the risk of each. We have not run
   those: tell the user the risk and ask before you start one. `command` is for any other agent, with its own command after `--`: read that agent's help

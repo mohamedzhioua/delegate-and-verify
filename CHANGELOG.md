@@ -17,7 +17,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 - The skill has a shorter description, puts a "Done when" line in the task, and says to write the failing test first, then to delegate the fix without the test folder in `--allow`.
 - "Look at these first" says if a test file is new, changed or deleted.
-- In Codex, the skill first tells the user which agent starts, that it runs outside the sandbox and that it sends files to its own service, and waits for their yes.
+- In Codex, the skill first tells the user which agent starts, that it runs outside the sandbox and that it sends files to its own service. It asks first, unless they named that agent or said that the repo may be shared.
 - `prove` says that its report stays on your computer and that sharing it is your choice.
 - The README says to name the skill in Codex, because Codex 0.179 shows its model only the names of skills.
 

@@ -1,10 +1,12 @@
 // What a later job reads from the run folder of an earlier one. Nothing is written there.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { withoutRules } from './run.mjs';
 import { UsageError } from './snapshot.mjs';
 
 const PATCH_LIMIT = 200 * 1024;
+const BINARY = /^GIT binary patch\n(?:(?:literal|delta) \d+\n(?:[^\n]+\n)*\n?)+/gm; // text that no reviewer can read
 
 export function readResult(folder, action) {
   try { return JSON.parse(readFileSync(join(folder, 'result.json'), 'utf8')); } catch { throw new UsageError(`${folder} has no result.json, so there is no job to ${action}.`); }
@@ -45,11 +47,15 @@ export function readReview(folder, cwd) {
   const old = readResult(folder, 'review');
   checkFolder(old, cwd, 'Review');
   const read = (name) => { try { return readFileSync(join(folder, name)); } catch { return null; } };
-  const patch = read('patch.diff');
-  if (!patch) throw new UsageError(`That job saved no patch, so there is nothing to review. Its verdict was ${old.verdict}.`);
-  if (!patch.length) throw new UsageError('That job changed nothing.');
-  if (patch.length > PATCH_LIMIT) throw new UsageError(`The patch has ${Math.ceil(patch.length / 1024)} KB: too large for one review (at most ${PATCH_LIMIT / 1024} KB).`);
+  const saved = read('patch.diff');
+  if (!saved) throw new UsageError(`That job saved no patch, so there is nothing to review. Its verdict was ${old.verdict}.`);
+  if (!saved.length) throw new UsageError('That job changed nothing.');
+  const patch = saved.toString().replace(BINARY, 'Binary file changed. Its content is not shown.\n');
+  const size = Buffer.byteLength(patch);
+  if (size > PATCH_LIMIT) throw new UsageError(`The patch has ${Math.ceil(size / 1024)} KB: too large for one review (at most ${PATCH_LIMIT / 1024} KB).`);
   const task = read('brief.md');
   if (!task) throw new UsageError(`${folder} has no brief.md, so the task of that job is not known.`);
-  return { folder, brief: reviewTask(withoutRules(task.toString()), patch.toString()), writer: old.agent?.name ?? 'an unknown agent', verdict: old.verdict };
+  if (!old.taskSha256) throw new UsageError('That job was made by a version before 0.4, which cannot show that its task is unchanged. Start a new job.');
+  if (createHash('sha256').update(task).digest('hex') !== old.taskSha256) throw new UsageError(`${join(folder, 'brief.md')} is not the task that the job was started with, so it is not passed on.`); // the agent could write there
+  return { folder, brief: reviewTask(withoutRules(task.toString()), patch), writer: old.agent?.name ?? 'an unknown agent', verdict: old.verdict };
 }
