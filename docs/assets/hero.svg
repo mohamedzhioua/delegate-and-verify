@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 800" width="1600" height="800" role="img" aria-label="A robot claims it is done. The proof shows 0 changed files, exit code 1 and the verdict no_change">
+<title>A robot claims it is done. The proof shows 0 changed files, exit code 1 and the verdict no_change</title>
+<style>
+  svg {
+    --panel: #f3f6fb; --face: #ffffff; --line: #14307f; --faint: #7d91c4; --rule: #b9c6e2;
+    --accent: #ff9a27; --pale: #ffd9a8; --blue: #2a78d6; --stamp: #c2410c;
+  }
+  @media (prefers-color-scheme: dark) {
+    svg {
+      --panel: #131d2e; --face: #1b2940; --line: #dbe6ff; --faint: #7f93bf; --rule: #465a80;
+      --accent: #ffa53d; --pale: #7d5a30; --blue: #3f8ef0; --stamp: #ffa53d;
+    }
+  }
+  .panel { fill: var(--panel); }
+  .face, .body { fill: var(--face); }
+  .accent { fill: var(--accent); }
+  .pale { fill: var(--pale); }
+  .ink, .shoe { fill: var(--line); }
+  .line, .outline, .limb, .smile, .seam, .ground, .paper, .handle { stroke: var(--line); stroke-linecap: round; stroke-linejoin: round; }
+  .paper { fill: var(--face); stroke-width: 12; }
+  .outline { fill: none; stroke-width: 9; }
+  .seam { stroke-width: 7; }
+  .limb { fill: none; stroke-width: 10; }
+  .smile { fill: none; stroke-width: 6; }
+  .ground { stroke-width: 8; }
+  .rule { stroke: var(--rule); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 2 16; }
+  .bubble { fill: none; stroke: var(--faint); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 20 19; }
+  .lens { fill: var(--face); stroke: var(--line); stroke-width: 26; }
+  .handle { fill: var(--accent); stroke-width: 10; }
+  .stampbox { fill: none; stroke: var(--stamp); stroke-width: 9; }
+  text { font-family: ui-rounded, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; font-weight: 800; }
+  .claim { font-size: 150px; fill: var(--faint); text-anchor: middle; }
+  .claim2 { font-size: 54px; fill: var(--faint); text-anchor: middle; }
+  .row { font-size: 44px; fill: var(--line); }
+  .val { font-size: 44px; fill: var(--line); text-anchor: end; }
+  .label { font-size: 42px; fill: var(--line); }
+  .dim { fill: var(--faint); }
+  .zero { font-size: 178px; fill: var(--line); text-anchor: middle; }
+  .stamp { font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace; font-size: 66px; font-weight: 700; fill: var(--stamp); text-anchor: middle; }
+</style>
+<rect class="panel" width="1600" height="800" rx="28"/>
+<path class="ground" d="M112 720H1488"/>
+
+<path class="bubble" d="M262 540L236 454C150 418 104 352 108 280C114 160 246 84 412 84C582 84 714 164 716 286C718 408 588 482 412 482C384 482 358 480 334 476Z"/>
+<text class="claim" x="412" y="302" textLength="430" lengthAdjust="spacingAndGlyphs">Done!</text>
+<text class="claim2" x="412" y="386" textLength="380" lengthAdjust="spacingAndGlyphs">All tests pass.</text>
+
+<g transform="translate(262 616)">
+<path class="limb" d="M-22 34L-28 84M20 34L27 84"/>
+<path class="shoe" d="M-56 92a18 13 0 0 1 36 -4v8h-36zM20 96v-8a18 13 0 0 1 36 4v4z"/>
+<path class="limb" d="M58 4q24 -6 34 -34M-58 6q-24 -6 -34 -32"/>
+<g transform="rotate(-6)"><rect class="body" x="-66" y="-42" width="132" height="84" rx="14"/>
+<path class="accent" d="M28 -38h24a10 10 0 0 1 10 10v56a10 10 0 0 1 -10 10h-24z"/>
+<rect class="outline" x="-66" y="-42" width="132" height="84" rx="14"/><path class="seam" d="M28 -42v84"/>
+<ellipse class="ink" cx="-38" cy="-9" rx="5.5" ry="9"/><ellipse class="ink" cx="-4" cy="-9" rx="5.5" ry="9"/>
+<path class="smile" d="M-36 11q15 16 30 0"/></g></g>
+
+<path class="paper" d="M826 78H1322V684l-41 -30l-41 30l-41 -30l-42 30l-41 -30l-42 30l-41 -30l-41 30l-42 -30l-41 30l-41 -30l-42 30Z"/>
+<path class="pale" d="M832 84H1316V146H832Z"/>
+<path class="seam" d="M826 150H1322"/>
+<text class="label" x="874" y="130" textLength="112" lengthAdjust="spacingAndGlyphs">proof</text>
+<text class="label dim" x="412" y="548" textLength="112" lengthAdjust="spacingAndGlyphs">claim</text>
+<text class="row" x="874" y="262" textLength="186" lengthAdjust="spacingAndGlyphs">changed</text>
+<text class="row" x="874" y="314" textLength="96" lengthAdjust="spacingAndGlyphs">files</text>
+<path class="rule" d="M878 402H1270"/>
+<text class="row" x="874" y="466" textLength="180" lengthAdjust="spacingAndGlyphs">exit code</text>
+<text class="val" x="1240" y="466">1</text>
+<g transform="rotate(-5 1074 566)"><rect class="stampbox" x="884" y="514" width="380" height="100" rx="16"/>
+<text class="stamp" x="1074" y="586" textLength="330" lengthAdjust="spacingAndGlyphs">no_change</text></g>
+
+<g transform="rotate(-38 1190 276)"><rect class="handle" x="1168" y="394" width="44" height="190" rx="20"/></g>
+<circle class="lens" cx="1190" cy="276" r="112"/>
+<text class="zero" x="1190" y="339">0</text>
+
+<g transform="translate(1412 616) scale(-1 1)">
+<path class="limb" d="M-22 34L-28 84M20 34L27 84"/>
+<path class="shoe" d="M-56 92a18 13 0 0 1 36 -4v8h-36zM20 96v-8a18 13 0 0 1 36 4v4z"/>
+<path class="limb" d="M58 4q36 -34 -12 -92"/>
+<g transform="rotate(-6)"><rect class="body" x="-66" y="-42" width="132" height="84" rx="14"/>
+<path class="accent" d="M28 -38h24a10 10 0 0 1 10 10v56a10 10 0 0 1 -10 10h-24z"/>
+<rect class="outline" x="-66" y="-42" width="132" height="84" rx="14"/><path class="seam" d="M28 -42v84"/>
+<ellipse class="ink" cx="-38" cy="-9" rx="5.5" ry="9"/><ellipse class="ink" cx="-4" cy="-9" rx="5.5" ry="9"/>
+<path class="smile" d="M-32 15h22"/></g></g>
+</svg>

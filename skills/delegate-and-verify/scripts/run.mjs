@@ -16,6 +16,8 @@ const ORDER = ['not_started', 'stopped', 'timed_out', 'stalled', 'agent_failed',
 export const PROVES = 'Proves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff.';
 const PROVES_NO_SCOPE = 'Proves: what changed, that your checks exit 0. Scope was not limited (no --allow). Does not prove the change is correct. Read patch.diff.';
 
+export const VERDICTS = [...ORDER, 'checks_passed', 'answered'];
+
 export function exitCodeFor(verdict) {
   if (verdict === 'checks_passed' || verdict === 'answered') return 0;
   return verdict === 'unverified' ? 3 : 1;

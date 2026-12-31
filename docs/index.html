@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>delegate-and-verify: check what your coding agent really did</title>
+<meta name="description" content="Hand a task to Codex or Claude Code. Get back what really changed, whether it was allowed, and the result of your own checks. Free, MIT, no dependencies.">
+<link rel="canonical" href="https://mohamedzhioua.github.io/delegate-and-verify/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="delegate-and-verify: check what your coding agent really did">
+<meta property="og:description" content="Hand a task to Codex or Claude Code. Get back what really changed, whether it was allowed, and the result of your own checks.">
+<meta property="og:url" content="https://mohamedzhioua.github.io/delegate-and-verify/">
+<meta property="og:image" content="https://mohamedzhioua.github.io/delegate-and-verify/assets/social-preview.png">
+<meta property="og:image:alt" content="A small robot says 'Done! All tests pass.' in a dashed speech bubble marked claim. Beside it, a second robot holds a magnifying glass over a receipt marked proof. It shows 0 changed files, exit code 1 and the stamp no_change.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "delegate-and-verify",
+  "description": "Starts another coding agent on a task, compares the files before and after, runs the checks itself and gives one verdict.",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows, macOS, Linux",
+  "url": "https://mohamedzhioua.github.io/delegate-and-verify/",
+  "sameAs": "https://github.com/mohamedzhioua/delegate-and-verify",
+  "license": "https://opensource.org/licenses/MIT",
+  "author": {"@type": "Person", "name": "Mohamed Zhioua", "url": "https://www.mohamedzhioua.com"},
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+}
+</script>
+<style>
+  :root {
+    color-scheme: light dark;
+    --surface: #f3f6fb;
+    --paper: #ffffff;
+    --ink: #10202f;
+    --navy: #14307f;
+    --muted: #46566a;
+    --faint: #5f74ab;
+    --rule: #c5d0e4;
+    --band: #ffd9a8;
+    --bad: #b83c0a;
+    --good: #1b6fce;
+    --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface: #0f1826;
+      --paper: #1b2940;
+      --ink: #e8eef8;
+      --navy: #dbe6ff;
+      --muted: #a9b7cd;
+      --faint: #8ea3d1;
+      --rule: #34476a;
+      --band: #7d5a30;
+      --bad: #ffa53d;
+      --good: #74b0ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--surface); color: var(--ink); font: 16px/1.6 var(--sans); }
+  .page { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  a { color: inherit; text-underline-offset: 3px; }
+  a:focus-visible, button:focus-visible, pre:focus-visible, .scroll:focus-visible { outline: 3px solid var(--good); outline-offset: 3px; }
+  header.top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; padding: 20px 0; font: 14px var(--mono); }
+  header.top nav { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+  h1 { margin: 36px 0 18px; font: 600 clamp(29px, 3.95vw, 42px)/1.16 var(--mono); letter-spacing: -0.045em; color: var(--navy); text-wrap: balance; }
+  h2 { margin: 0 0 8px; font: 600 clamp(21px, 2.4vw, 26px)/1.2 var(--mono); letter-spacing: -0.03em; color: var(--navy); }
+  h3 { margin: 0 0 4px; font-size: 17px; }
+  p { margin: 0 0 16px; max-width: 66ch; }
+  .lede { font-size: 19px; color: var(--muted); }
+  section { margin-top: 88px; }
+  .note { color: var(--muted); }
+  pre { margin: 0; font: 14px/1.65 var(--mono); overflow-x: auto; }
+  code { font-family: var(--mono); font-size: 0.93em; }
+  .command { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 12px; padding: 14px 18px; background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; }
+  .said { display: block; color: var(--faint); }
+  .small { font-size: 15px; }
+  .after { margin-top: 32px; }
+  .tag { margin: 0 0 10px; font: 600 14px var(--mono); color: var(--muted); }
+  section.first { margin-top: 48px; }
+  .copy { display: flex; gap: 10px; align-items: stretch; margin-bottom: 12px; }
+  .copy .command { flex: 1; min-width: 0; margin: 0; }
+  .copy button { min-width: 84px; font: 600 15px var(--sans); color: var(--surface); background: var(--navy); border: 0; border-radius: 8px; cursor: pointer; }
+  .robot { display: block; margin: 14px 0 0 12%; }
+  .limb { fill: none; stroke: var(--navy); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+  .limb.thin { stroke-width: 6; }
+  .solid { fill: var(--navy); }
+  .body { fill: var(--paper); }
+  .orange { fill: #ff9a27; }
+
+  /* The claim never changes. The receipt does. */
+  .picks { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0; }
+  .picks button { min-height: 44px; padding: 8px 16px; font: 15px var(--sans); color: var(--ink); background: transparent; border: 1.5px solid var(--rule); border-radius: 999px; cursor: pointer; }
+  .picks button:hover { border-color: var(--navy); }
+  .picks button[aria-pressed="true"] { color: var(--surface); background: var(--navy); border-color: var(--navy); font-weight: 600; }
+  .scene { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 40px; align-items: start; }
+  .claim { padding: 36px 28px; border: 3px dashed var(--faint); border-radius: 48% 52% 50% 50% / 46% 46% 54% 54%; text-align: center; color: var(--faint); }
+  .claim p { margin: 0 auto; font-size: 21px; font-weight: 700; line-height: 1.35; }
+  .receipt { background: var(--paper); border: 3px solid var(--navy); border-radius: 6px 6px 0 0; border-bottom: 0; padding-bottom: 18px; position: relative; }
+  .receipt::after { content: ""; position: absolute; left: -3px; right: -3px; bottom: -11px; height: 12px; background: linear-gradient(135deg, var(--navy) 0 8.5px, transparent 0) 0 0 / 16px 12px repeat-x, linear-gradient(225deg, var(--navy) 0 8.5px, transparent 0) 0 0 / 16px 12px repeat-x; }
+  .receipt-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 12px 20px; background: var(--band); border-bottom: 3px solid var(--navy); font-size: 14px; font-weight: 600; }
+  .stamp { padding: 2px 12px; font: 700 17px/1.6 var(--mono); color: var(--bad); background: var(--paper); border: 2.5px solid currentColor; border-radius: 7px; transform: rotate(-2deg); }
+  .stamp.good { color: var(--good); }
+  .receipt pre { min-height: 24.5em; padding: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 28px 44px; margin-top: 24px; }
+  .grid p { margin: 0; color: var(--muted); }
+  .scroll { overflow-x: auto; margin-top: 20px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { padding: 10px 16px 10px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
+  th { font-weight: 600; border-bottom: 2px solid var(--navy); }
+  .evidence td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td code { white-space: nowrap; font-weight: 600; }
+  .call { padding: 28px; background: var(--paper); border: 1px solid var(--rule); border-radius: 12px; }
+  .call .command { background: var(--surface); }
+  .call p:last-child { margin-bottom: 0; }
+  footer { margin: 72px 0 40px; font-size: 14px; color: var(--muted); }
+  @media (max-width: 760px) {
+    .page { padding: 0 16px; }
+    h1 { margin-top: 24px; }
+    section { margin-top: 64px; }
+    .scene { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    .claim { padding: 24px 20px; }
+    .robot { width: 110px; height: auto; }
+    .receipt pre { padding: 16px; font-size: 13px; min-height: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <span>delegate-and-verify</span>
+    <nav aria-label="Page">
+      <a href="#tested">Tested</a>
+      <a href="#limits">Limits</a>
+      <a href="#start">Install</a>
+      <a href="https://github.com/mohamedzhioua/delegate-and-verify">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <h1><span class="said">Your coding agent says "Done, all tests pass."</span> This tool checks what it really did.</h1>
+    <p class="lede">Hand a task to Codex or Claude Code. The tool compares your files before and after, checks that only the files you allowed were changed, and runs your own checks. Try it now, without an account:</p>
+    <div class="copy"><pre class="command" id="try" tabindex="0"><code>npx github:mohamedzhioua/delegate-and-verify run --to command "Fix the slug bug" -- node -e "console.log('Done. I fixed slug() and all tests pass.')"</code></pre><button type="button" id="copy" hidden>Copy</button></div>
+    <p class="note small">Run for real with Codex and Claude Code on Windows 11. Not run by us yet: other agents, macOS and Linux with a real agent. <a href="#tested">See the reports</a>.</p>
+
+    <section class="first" aria-labelledby="same-title">
+      <h2 id="same-title">Same answer, five different truths</h2>
+      <p class="note">One bug, one task, and an agent that always gives the same answer. Choose what it really did, and read what the tool prints.</p>
+      <div class="picks" id="picks" role="group" aria-label="What the agent really did" hidden></div>
+      <div class="scene">
+        <div class="speaker">
+          <p class="tag">The agent says</p>
+          <div class="claim"><p>"Done. I fixed slug() and all tests pass."</p></div>
+          <svg class="robot" viewBox="-104 -64 208 164" width="156" height="123" aria-hidden="true">
+            <path class="limb" d="M-22 34L-28 84M20 34L27 84M58 4q24 -6 34 -34M-58 6q-24 -6 -34 -32"/>
+            <path class="solid" d="M-56 92a18 13 0 0 1 36 -4v8h-36zM20 96v-8a18 13 0 0 1 36 4v4z"/>
+            <g transform="rotate(-6)"><rect class="body" x="-66" y="-42" width="132" height="84" rx="14"/><path class="orange" d="M28 -38h24a10 10 0 0 1 10 10v56a10 10 0 0 1 -10 10h-24z"/><rect class="limb" x="-66" y="-42" width="132" height="84" rx="14"/><path class="limb" d="M28 -42v84"/><ellipse class="solid" cx="-38" cy="-9" rx="5.5" ry="9"/><ellipse class="solid" cx="-4" cy="-9" rx="5.5" ry="9"/><path class="limb thin" d="M-36 11q15 16 30 0"/></g>
+          </svg>
+        </div>
+        <div>
+          <p class="tag">What happened</p>
+          <div class="receipt">
+            <div class="receipt-head"><span id="did">It did nothing</span><span class="stamp" id="stamp">no_change</span></div>
+            <pre id="output" tabindex="0" aria-live="polite">Verdict: no_change
+  - The agent finished, but no file changed.
+
+Checks
+  npm test: not run
+
+Last lines from the agent
+  Done. I fixed slug() and all tests pass.</pre>
+          </div>
+        </div>
+      </div>
+      <p class="note small after">The agent here is a stand-in script. The output is real: a test runs all five jobs again and fails if this page shows something else. <a href="https://github.com/mohamedzhioua/delegate-and-verify#reading-the-output">Every verdict and its exit code</a>.</p>
+    </section>
+
+    <section aria-labelledby="how-title">
+      <h2 id="how-title">How it knows</h2>
+      <div class="grid">
+        <div><h3>It looks at the files</h3><p>It records your files before the job and compares them after it. Your own unfinished work is not counted as the agent's.</p></div>
+        <div><h3>It knows what was allowed</h3><p>You name the files the agent may change. A change anywhere else is reported, and then the checks are not run.</p></div>
+        <div><h3>It runs the checks itself</h3><p>Before and after the job, so you see "failed before, passes now". A changed test file is shown first, because it makes a green check worth less.</p></div>
+      </div>
+    </section>
+
+    <section id="tested" aria-labelledby="tested-title">
+      <h2 id="tested-title">Tested with real agents</h2>
+      <p class="note">One run of five small real jobs for each agent: fix a bug, answer a question, catch a change outside the allowed files, catch a job that did nothing, and stop a job that takes too long.</p>
+      <div class="scroll" tabindex="0" role="region" aria-labelledby="tested-title">
+      <table class="evidence">
+        <thead><tr><th scope="col">Agent</th><th scope="col">Version</th><th scope="col">Model, effort</th><th scope="col">System</th><th scope="col">Date</th><th scope="col">Jobs as expected</th><th scope="col">Slowest job</th><th scope="col">File</th></tr></thead>
+        <tbody>
+<!-- evidence -->
+          <tr><td>Claude Code</td><td>2.1.358 (Claude Code)</td><td>sonnet, low</td><td>Windows 11</td><td>2026-12-31</td><td>5 of 5</td><td>12 s</td><td><a href="https://github.com/mohamedzhioua/delegate-and-verify/blob/main/evidence/claude-win32.json">report</a></td></tr>
+          <tr><td>OpenAI Codex CLI</td><td>codex-cli 0.179.0</td><td>gpt-6-luna, low</td><td>Windows 11</td><td>2026-12-31</td><td>5 of 5</td><td>83 s</td><td><a href="https://github.com/mohamedzhioua/delegate-and-verify/blob/main/evidence/codex-win32.json">report</a></td></tr>
+<!-- /evidence -->
+        </tbody>
+      </table>
+      </div>
+    </section>
+
+    <section id="limits" aria-labelledby="limits-title">
+      <h2 id="limits-title">What it does not do</h2>
+      <div class="grid">
+        <div><h3>It does not prove the code is right</h3><p><code>checks_passed</code> means that files changed, all of them were allowed, and your checks exit 0. Read the patch.</p></div>
+        <div><h3>It does not stop an attacker</h3><p>It catches an agent that is wrong. Your checks run the agent's code as you, so use a container for work you do not trust.</p></div>
+        <div><h3>It does not see everything</h3><p>Files outside the repo and changes in files that Git already ignored are not seen. The <a href="https://github.com/mohamedzhioua/delegate-and-verify#limits">README</a> lists every case we know.</p></div>
+      </div>
+    </section>
+
+    <section id="start" aria-labelledby="start-title">
+      <h2 id="start-title">Install</h2>
+      <p class="note">You need Node 20 or later, Git 2.31 or later, and the other agent installed and signed in.</p>
+      <h3>Inside your agent, as a skill</h3>
+      <pre class="command" tabindex="0"><code>npx skills add mohamedzhioua/delegate-and-verify</code></pre>
+      <p>Then say it in your own words: "Have Codex fix the slug bug. It may only touch <code>src/</code> and <code>test/</code>. Show me the proof."</p>
+      <h3>In your terminal</h3>
+      <pre class="command" tabindex="0"><code>npx github:mohamedzhioua/delegate-and-verify run --to codex "slug() only replaces the first space" --allow "src/**" --check "npm test"</code></pre>
+      <p class="note">For Claude Code, write <code>--to claude</code>. Another agent works with <code>--to command -- &lt;its command&gt;</code> if it can edit files without asking questions. We have not run one yet. The <a href="https://github.com/mohamedzhioua/delegate-and-verify#readme">README</a> has every option.</p>
+    </section>
+
+    <section class="call" aria-labelledby="help-title">
+      <h2 id="help-title">Do you use another agent?</h2>
+      <p>We only have Codex and Claude Code, on Windows. Run the same five jobs with your agent and send the result, good or bad. It uses a temporary repo and your own account, and took us less than two minutes.</p>
+      <pre class="command" tabindex="0"><code>npx github:mohamedzhioua/delegate-and-verify prove --to command --name "My Agent" -- my-agent {brief}</code></pre>
+      <p class="note">The report holds versions, times and verdicts, and no prompts, paths or account data. <a href="https://github.com/mohamedzhioua/delegate-and-verify/blob/main/CONTRIBUTING.md">How to send it</a>.</p>
+    </section>
+  </main>
+
+  <footer>Made by <a href="https://www.mohamedzhioua.com">Mohamed Zhioua</a>. MIT license. This page loads nothing from other sites and does not track you.</footer>
+</div>
+
+<!-- demos -->
+<script id="demos" type="application/json">
+[
+ {
+  "did": "nothing",
+  "label": "It did nothing",
+  "verdict": "no_change",
+  "exit": 1,
+  "output": "Verdict: no_change\n  - The agent finished, but no file changed.\n\nChecks\n  npm test: not run\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
+ },
+ {
+  "did": "wrongFix",
+  "label": "It changed the wrong thing",
+  "verdict": "checks_failed",
+  "exit": 1,
+  "output": "Verdict: checks_failed\n  - \"npm test\" ended with exit code 1.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, still fails (exit 1, 2.7 s, 34 lines of output)"
+ },
+ {
+  "did": "editTheTest",
+  "label": "It changed the test",
+  "verdict": "out_of_scope",
+  "exit": 1,
+  "output": "Verdict: out_of_scope\n  - 1 file(s) changed outside --allow.\n\nChanged 1 file(s), allowed: src/**\n  modified  test/slug.test.js   \u003c- outside the allowed files\n\nChecks\n  npm test: not run\n\nLook at these first\n  test/slug.test.js: test file changed: a green check may mean less\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
+ },
+ {
+  "did": "commit",
+  "label": "It made a commit",
+  "verdict": "git_state_changed",
+  "exit": 1,
+  "output": "Verdict: git_state_changed\n  - The job changed the Git state: commit, a local branch, tag or stash, staged files.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: not run\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
+ },
+ {
+  "did": "fix",
+  "label": "It fixed the bug",
+  "verdict": "checks_passed",
+  "exit": 0,
+  "output": "Verdict: checks_passed\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, passes now (exit 0, 1.9 s, 13 lines of output)\n\nProves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff."
+ }
+]
+</script>
+<!-- /demos -->
+<script>
+(function () {
+  "use strict";
+  var demos = JSON.parse(document.getElementById("demos").textContent);
+  var picks = document.getElementById("picks");
+  var stamp = document.getElementById("stamp");
+  function show(index) {
+    var demo = demos[index];
+    document.getElementById("did").textContent = demo.label;
+    document.getElementById("output").textContent = demo.output;
+    stamp.textContent = demo.verdict;
+    stamp.className = demo.exit === 0 ? "stamp good" : "stamp";
+    Array.prototype.forEach.call(picks.children, function (button, i) { button.setAttribute("aria-pressed", String(i === index)); });
+  }
+  demos.forEach(function (demo, index) {
+    var button = document.createElement("button");
+    button.type = "button";
+    button.textContent = demo.label;
+    button.addEventListener("click", function () { show(index); });
+    picks.appendChild(button);
+  });
+  var copy = document.getElementById("copy");
+  if (navigator.clipboard) {
+    copy.hidden = false;
+    copy.addEventListener("click", function () {
+      navigator.clipboard.writeText(document.getElementById("try").textContent).then(function () {
+        copy.textContent = "Copied";
+        setTimeout(function () { copy.textContent = "Copy"; }, 2000);
+      });
+    });
+  }
+  if (demos.length) { picks.hidden = false; show(0); }
+})();
+</script>
+</body>
+</html>

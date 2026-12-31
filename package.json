@@ -1,7 +1,7 @@
 {
   "name": "delegate-and-verify",
   "version": "0.1.0",
-  "description": "Give a coding task to any coding agent and get back proof, not a claim.",
+  "description": "Your coding agent says \"Done, all tests pass.\" This tool checks what it really did.",
   "type": "module",
   "bin": { "delegate-and-verify": "skills/delegate-and-verify/scripts/cli.mjs" },
   "files": ["skills/", "README.md", "LICENSE"],
@@ -9,6 +9,8 @@
   "scripts": { "test": "node --test" },
   "license": "MIT",
   "author": "mohamedzhioua",
+  "homepage": "https://mohamedzhioua.github.io/delegate-and-verify/",
+  "bugs": "https://github.com/mohamedzhioua/delegate-and-verify/issues",
   "repository": { "type": "git", "url": "git+https://github.com/mohamedzhioua/delegate-and-verify.git" },
   "keywords": ["claude-code", "codex", "agent-skills", "coding-agent", "delegate", "verify", "ai-agents"]
 }

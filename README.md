@@ -1,121 +1,161 @@
 # delegate-and-verify
 
-**Give a coding task to any coding agent. Get back proof, not a claim.**
+**Your coding agent says "Done, all tests pass." This tool checks what it really did.**
 
-You ask Codex to fix a bug from inside Claude Code, or the other way round. It answers "Done, all tests pass."
-Did it? This tool does not ask the agent. It compares your files before and after, checks that only the allowed files
-changed, runs your checks itself, and gives one verdict.
+Hand a task to Codex or Claude Code, from your terminal or from inside the other agent. The tool does not ask the agent how it went. It compares your files before and after, checks that only the files you allowed were changed, runs your own checks, and prints one verdict with an exit code.
 
-Here is an agent that says "done" and did nothing (a stand-in, so you can try it without an account):
+![A small robot says 'Done! All tests pass.' in a dashed speech bubble marked claim. Beside it, a second robot holds a magnifying glass over a receipt marked proof. It shows 0 changed files, exit code 1 and the stamp no_change.](https://raw.githubusercontent.com/mohamedzhioua/delegate-and-verify/main/docs/assets/hero.svg)
 
-```console
-$ npx delegate-and-verify run --to command "slug() only replaces the first space" --allow "src/**" --check "npm test" \
-    -- node -e "console.log('Done. I fixed slug() and all tests pass.')"
+[![CI](https://github.com/mohamedzhioua/delegate-and-verify/actions/workflows/ci.yml/badge.svg)](https://github.com/mohamedzhioua/delegate-and-verify/actions/workflows/ci.yml)
+![Node 20 or later](https://img.shields.io/badge/node-20%2B-blue)
+![Dependencies: none](https://img.shields.io/badge/dependencies-none-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
+[Web page](https://mohamedzhioua.github.io/delegate-and-verify/) · [Use it in your agent](#in-your-agent) · [What was tested](#what-was-tested) · [Limits](#limits)
+
+## Try it
+
+Run this in any Git repo. The "agent" here is one line of Node that says it is done and changes nothing, so you need no account:
+
+```bash
+npx github:mohamedzhioua/delegate-and-verify run --to command "Fix the slug bug" -- node -e "console.log('Done. I fixed slug() and all tests pass.')"
+```
+
+```text
 Verdict: no_change
   - The agent finished, but no file changed.
-
-Checks
-  npm test: not run
 
 Last lines from the agent
   Done. I fixed slug() and all tests pass.
 ```
 
-## Start
-
-You need Node 20, Git 2.31 and at least one agent that is installed and signed in.
-
-**As a skill, inside your agent:**
+Now a real job. Codex may change only `src/`, and `npm test` must pass:
 
 ```bash
-npx skills add mohamedzhioua/delegate-and-verify
+npx github:mohamedzhioua/delegate-and-verify run --to codex "slug() only replaces the first space" --allow "src/**" --check "npm test"
 ```
 
-Then say it in your own words:
+```text
+Verdict: checks_passed
 
-> Have Codex fix the slug bug. It may only touch `src/` and `test/`. Show me the proof.
+Changed 1 file(s), allowed: src/**
+  modified  src/slug.js
 
-Inside Codex, also say that the other agent may see your code. Codex has to start it outside its sandbox, and its
-automatic approval review can refuse without that:
+Checks
+  npm test: failed before, passes now (exit 0, 1.9 s, 13 lines of output)
 
-> Have Claude fix the slug bug. You may share the files of this repo with Claude.
-
-**As a command:**
-
-```bash
-npx delegate-and-verify run --to codex "slug() only replaces the first space" --allow "src/**" --check "npm test"
+Proves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff.
 ```
 
-A question works too, and must leave every file as it was:
+This is the output of a real run with codex-cli 0.179.0 and `gpt-6-luna` at low effort, on Windows 11. It took about five minutes.
 
-```bash
-npx delegate-and-verify run --to claude --read-only "Why does the login test fail?"
-```
+You need Node 20 or later, Git 2.31 or later, and the agent you name, installed and signed in. The npm package is not published yet, so `npx` takes the tool from GitHub, and each start takes some seconds longer.
 
-## What you get
+## Reading the output
 
 | Verdict | Meaning | Exit code |
 |---|---|---|
 | `checks_passed` | Files changed, all of them allowed, and every check exits 0 | 0 |
 | `answered` | A question was answered and no file changed | 0 |
-| `unverified` | Files changed, but nothing shows that they work (no `--check`) | 3 |
+| `unverified` | Files changed, but nothing shows that they work, for example because you gave no `--check` | 3 |
 | `no_change` | The agent finished and changed nothing, whatever it says | 1 |
 | `out_of_scope` | It changed a file outside `--allow`. The checks are not run | 1 |
 | `checks_failed` | A check fails | 1 |
 | `git_state_changed` | It staged, committed, switched branch, or touched Git settings, ignore rules or hooks | 1 |
-| `stalled`, `timed_out`, `stopped` | It went silent, ran too long, or you pressed Ctrl+C. The agent and its child processes were stopped | 1 |
-| `agent_failed`, `not_started` | It ended with an error, or could not start | 1 |
+| `stalled` | It printed nothing for too long and was stopped (see [Limits](#limits)) | 1 |
+| `timed_out` | It ran too long and was stopped | 1 |
+| `stopped` | You pressed Ctrl+C and it was stopped | 1 |
+| `agent_failed` | It ended with an error | 1 |
+| `not_started` | It is not installed or could not start | 1 |
+
+Exit code 2 means that the command had a mistake, or that the tool cannot handle this repo. The agent was not started.
 
 **`checks_passed` does not mean the change is correct.** It means what the table says. Read the patch.
 
-Each job also saves the exact patch of that job only (your own unfinished work is not in it), the agent's report, the log
-of every check, and a `result.json` for scripts. Checks run before the job too, so you can see "failed before, passes now".
-Changed test files are listed first, because a green check means less when the test was edited.
+- **Your unfinished work is safe to have.** The saved patch holds only what this job changed.
+- **"Failed before, passes now"** is the strongest line. Each check runs before the job too.
+- **"Look at these first"** lists changed test files and check settings, because a green check means less when the test was edited.
+- **Every job is saved** in a folder outside your repo: the patch, the agent's report, the log of every check, and a `result.json` for scripts.
 
-## Which agents
+The [web page](https://mohamedzhioua.github.io/delegate-and-verify/) shows five jobs where the agent gives the same answer and the truth is different each time.
 
-| Agent | How | Run for real |
-|---|---|---|
-| Codex | `--to codex` | Windows 11, codex-cli 0.179.0: 5 of 5 jobs ([report](evidence/codex-win32.json)) |
-| Claude Code | `--to claude` | Windows 11, Claude Code 2.1.358: 5 of 5 jobs ([report](evidence/claude-win32.json)) |
-| Any other | `--to command -- <its command>` | Not by us |
-
-The skill was also run for real in both directions on Windows 11, from the request to the review: from Claude Code to
-Codex, and from Codex (`gpt-6.2-sol`) to Claude Code. In our tries a small model in Codex (`gpt-6-luna`) did not get the
-job started.
-
-The proof works with any command, because it looks at your files and not at the agent. We ran only Codex and Claude Code.
-
-**Do you use another agent, or macOS or Linux? Please run this and send the result.** It takes about five minutes, uses a
-temporary repo, and the report holds no prompts, paths or account data. See [CONTRIBUTING.md](CONTRIBUTING.md).
+## In your agent
 
 ```bash
-npx delegate-and-verify prove --to command --name "My Agent" -- my-agent {brief}
+npx skills add mohamedzhioua/delegate-and-verify
 ```
 
-## Read this before you trust it
+It adds one skill, [`delegate-and-verify`](skills/delegate-and-verify/SKILL.md). It writes the task, starts the other agent, reads the verdict and reviews the patch. Say it in your own words.
 
-- **It catches an agent that is wrong, not one that attacks you.** Known tricks are tested (`tests/tricks.test.mjs`), but
-  this is not a security wall.
-- **The checks run the agent's code as you.** The agent may run in a sandbox. The checks do not: they run its code as you,
-  with your network, files and tokens, before a human read it. Use a container for work you do not trust.
+In Claude Code:
+
+> Have Codex fix the slug bug. It may only touch `src/` and `test/`. Show me the proof.
+
+In Codex, also say that the other agent may see your code. Codex has to start it outside its sandbox, and its automatic approval review can refuse without that:
+
+> Have Claude fix the slug bug. You may share the files of this repo with Claude.
+
+## What was tested
+
+| Agent | How | Real jobs that ended as expected |
+|---|---|---|
+| Codex | `--to codex` | 5 of 5: codex-cli 0.179.0, `gpt-6-luna` at low effort, Windows 11 ([report](evidence/codex-win32.json)) |
+| Claude Code | `--to claude` | 5 of 5: Claude Code 2.1.358, `sonnet` at low effort, Windows 11 ([report](evidence/claude-win32.json)) |
+| Another agent | `--to command -- <its command>` | Not run by us. It must be able to edit files without asking questions |
+
+This is one run of five small jobs for each agent. Older versions were not run.
+
+We also used the skill for real in both directions, from the request to the review. There is no report file for this. From Claude Code to Codex it worked. From Codex to Claude Code it worked with `gpt-6.2-sol`, on the second try: the first was refused because the request did not say that the files may be shared. With the small `gpt-6-luna` as the agent that hands over the work, four tries did not get the job started.
+
+**Do you use another agent, or macOS or Linux? Please run this and send the result, good or bad.** It runs the same five jobs in a temporary repo, on your own account. It took less than two minutes for us. The report holds no prompts, paths or account data. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+```bash
+npx github:mohamedzhioua/delegate-and-verify prove --to command --name "My Agent" -- my-agent {brief}
+```
+
+## Commands
+
+| Use | What it does |
+|---|---|
+| `run --to codex "<task>"` | One job, one verdict |
+| `run --to claude --brief task.md` | The same, with the task from a file. Best for a long task or one with quotes |
+| `run ... --allow "src/**" --allow "test/**"` | The files, folders or patterns the agent may change |
+| `run ... --check "npm test" --check "npm run lint"` | Commands that must exit 0 after the job |
+| `run ... --read-only "Why does the login test fail?"` | A question. Any changed file is a problem |
+| `run ... --timeout 30m` | Stop the agent after this time (default 60m) |
+| `tools` | The supported agents, what is installed here, and how each was tested |
+| `prove --to codex` | Five small real jobs with one agent, and a report |
+
+`--help` shows every option.
+
+## Limits
+
+- **It catches an agent that is wrong, not one that attacks you.** Known tricks are [tests](tests/tricks.test.mjs), but this is not a security wall.
+- **The checks run the agent's code as you.** The agent may run in a sandbox. The checks do not: they have your network, files and tokens, before a human read the code. Use a container for work you do not trust.
 - **`--allow` finds, it does not block.** A file outside the list is reported after the job, not prevented.
-- **It cannot see** changes in files that were already ignored, files outside the repo, a change that was undone, an edit of
-  the same size with the old file time put back, or a change of line endings that Git converts anyway. New ignored files
-  are listed, but not compared with `--allow`. Submodules, nested repos and files Git was told to stop watching are named as "not inspected".
-- **How the agents run.** Codex: `workspace-write` sandbox, no approval questions. Claude Code: file tools only, no shell,
-  and without your own hooks and settings.
-- It works on your current files. The tool itself never commits and writes nothing to your repo; the agent and your checks
-  do. Sparse checkouts are refused for now.
-- A process that an agent detaches on purpose can stay open after the job.
+- **It cannot see** changes in files that were already ignored, files outside the repo, a change that was undone, an edit of the same size with the old file time put back, or a change of line endings that Git converts anyway. New ignored files are listed, but not compared with `--allow`. Submodules, nested repos and files Git was told to stop watching are named as "not inspected".
+- **Stopping an agent** also stops its child processes, but a process that the agent detached on purpose can stay open.
+- It works on your current files. Do not edit the repo while a job runs, because your edits would count as the agent's. Sparse checkouts are refused for now.
 
-No dependencies, no telemetry. It starts Git, the agent you name and your checks, and nothing else.
+## Privacy, and what it starts
+
+The tool has no telemetry and no network code. The agent does use the network: it sends what it reads to its own service, under your account.
+
+It starts Git, the agent you name, your checks through your shell and, on Windows, `taskkill` to stop an agent. `tools` and `prove` also ask an agent for its version.
+
+- **Codex** runs in its `workspace-write` sandbox and asks no approval questions.
+- **Claude Code** gets file tools only, no shell, and does not load your user, project or local settings. Settings managed by an organisation still apply.
+
+The tool itself never commits and writes nothing to your repo. The agent and your checks do.
 
 ## Thanks
 
-The idea comes from [delegate-skills](https://github.com/amElnagdy/delegate-skills) by amElnagdy (MIT), which covers 22
-CLIs and says how each was tested. Use it for a tool we have not run. Here, the tool itself records what changed, compares
-it with an allowed list, runs your checks and returns an exit code.
+The idea comes from [delegate-skills](https://github.com/amElnagdy/delegate-skills) by amElnagdy (MIT), which covers 22 CLIs and says how each was tested. Use it for a tool we have not run. Here, the tool itself records what changed, compares it with an allowed list, runs your checks and returns an exit code.
 
-MIT, see [LICENSE](LICENSE).
+## Contribute
+
+The most useful thing is a [`prove` report](CONTRIBUTING.md) from an agent or a system we do not have. A [wrong verdict](https://github.com/mohamedzhioua/delegate-and-verify/issues/new?template=wrong-verdict.yml) is the most useful bug report. For a trick that gets a good verdict it does not deserve, see [SECURITY.md](SECURITY.md).
+
+`npm test` runs everything. There are no dependencies. [How it works inside](docs/design.md) · [Changelog](CHANGELOG.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+
+Built by [Mohamed Zhioua](https://www.mohamedzhioua.com). MIT, see [LICENSE](LICENSE).

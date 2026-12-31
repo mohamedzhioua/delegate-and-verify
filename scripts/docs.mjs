@@ -1,0 +1,121 @@
+// Keeps the README and the web page true: runs the tool for real and compares what they show with what it prints.
+//   node scripts/docs.mjs          write the real output and the evidence table into docs/index.html
+//   node scripts/docs.mjs --check  change nothing, exit 1 if the page or the README is out of date
+import { exec, execFile, execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const read = (path) => readFileSync(join(root, path), 'utf8').replaceAll('\r\n', '\n');
+const AGENT = join(root, 'scripts', 'demo-agent.mjs');
+const CLI = join(root, 'skills', 'delegate-and-verify', 'scripts', 'cli.mjs');
+const TASK = 'slug() only replaces the first space';
+const NPX = 'npx github:mohamedzhioua/delegate-and-verify';
+// The first command a visitor runs. README and page must show exactly this one.
+export const TRY = `run --to command "Fix the slug bug" -- node -e "console.log('Done. I fixed slug() and all tests pass.')"`;
+
+// One bug, one task, one sentence from the agent. Only what it does is different.
+export const DEMOS = [
+  { did: 'nothing', label: 'It did nothing', verdict: 'no_change' },
+  { did: 'wrongFix', label: 'It changed the wrong thing', verdict: 'checks_failed' },
+  { did: 'editTheTest', label: 'It changed the test', verdict: 'out_of_scope' },
+  { did: 'commit', label: 'It made a commit', verdict: 'git_state_changed' },
+  { did: 'fix', label: 'It fixed the bug', verdict: 'checks_passed' },
+];
+
+function makeRepo(dir) {
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  mkdirSync(join(dir, 'test'));
+  writeFileSync(join(dir, 'package.json'), '{ "type": "module", "scripts": { "test": "node --test" } }\n');
+  writeFileSync(join(dir, 'src/slug.js'), "export const slug = (text) => text.toLowerCase().replace(' ', '-');\n");
+  writeFileSync(join(dir, 'test/slug.test.js'), "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { slug } from '../src/slug.js';\n\ntest('replaces every space', () => assert.equal(slug('A b c'), 'a-b-c'));\n");
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=demo', '-c', 'user.email=demo@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: dir, stdio: 'ignore' });
+  git('init', '-q', '-b', 'main');
+  git('config', 'core.autocrlf', 'false');
+  git('add', '-A');
+  git('commit', '-qm', 'base');
+}
+
+const clean = (stdout) => stdout.replaceAll('\r\n', '\n').replace(/\n+Saved in .*\s*$/, '').trimEnd();
+// A test runner inside a test runner reports nothing, so the marker of the outer one is removed.
+const { NODE_TEST_CONTEXT, ...env } = process.env;
+
+function withTemp(work) {
+  const temp = mkdtempSync(join(tmpdir(), 'dav-docs-'));
+  return work(temp).finally(() => rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+}
+
+// Through the shell, as a visitor types it.
+const runTry = () => withTemp((temp) => new Promise((done) => {
+  makeRepo(temp);
+  exec(`"${process.execPath}" "${CLI}" ${TRY}`, { cwd: temp, encoding: 'utf8', env }, (_, stdout, stderr) => done(clean(stdout) || stderr));
+}));
+
+function runDemos() {
+  return withTemp((temp) => Promise.all(DEMOS.map((demo) => new Promise((done, fail) => {
+      const dir = join(temp, demo.did);
+      makeRepo(dir);
+      const args = [CLI, 'run', '--to', 'command', TASK, '--allow', 'src/**', '--check', 'npm test', '--out', join(temp, `${demo.did}-run`), '--', process.execPath, AGENT, demo.did];
+      execFile(process.execPath, args, { cwd: dir, encoding: 'utf8', env }, (error, stdout, stderr) => {
+        const output = clean(stdout);
+        if (!output.startsWith(`Verdict: ${demo.verdict}\n`)) return fail(new Error(`${demo.did}: expected ${demo.verdict}\n${stdout}${stderr}`));
+        done({ ...demo, exit: error?.code ?? 0, output });
+      });
+    }))));
+}
+
+// Times and the number of output lines differ from run to run and between npm versions.
+const stable = (text) => text.replace(/\d+(\.\d+)? s, \d+ lines of output/g, 'N s, N lines of output');
+const reports = () => readdirSync(join(root, 'evidence')).filter((f) => f.endsWith('.json')).sort()
+  .map((file) => ({ file, ...JSON.parse(read(`evidence/${file}`)) }));
+const passed = (r) => `${r.jobs.filter((j) => j.ok).length} of ${r.jobs.length}`;
+const escape = (text) => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+const systemName = (os) => {
+  const [system, release] = os.split(' ');
+  if (system === 'win32') return Number(release.split('.')[2]) >= 22000 ? 'Windows 11' : 'Windows 10';
+  return { darwin: 'macOS', linux: 'Linux' }[system] ?? system;
+};
+function evidenceRows() {
+  return reports().map((r) => {
+    const slowest = Math.max(...r.jobs.map((j) => j.seconds));
+    return `          <tr><td>${escape(r.agent)}</td><td>${escape(r.version)}</td><td>${escape(r.model)}, ${escape(r.effort)}</td><td>${escape(systemName(r.os))}</td><td>${r.date}</td><td>${passed(r)}</td><td>${Math.round(slowest)} s</td><td><a href="https://github.com/mohamedzhioua/delegate-and-verify/blob/main/evidence/${r.file}">report</a></td></tr>`;
+  }).join('\n');
+}
+
+function between(text, name, value) {
+  const pattern = new RegExp(`(<!-- ${name} -->\\n)[\\s\\S]*?( *<!-- /${name} -->)`);
+  if (!pattern.test(text)) throw new Error(`docs/index.html has no "${name}" part`);
+  return text.replace(pattern, (_, start, end) => `${start}${value}\n${end}`);
+}
+
+export async function docs({ check }) {
+  const problems = [];
+  const [demos, first] = await Promise.all([runDemos(), runTry()]);
+  const page = read('docs/index.html');
+  const old = JSON.parse(/<script id="demos" type="application\/json">\n([\s\S]*?)\n<\/script>/.exec(page)[1].replaceAll('\\u003c', '<'));
+  const same = old.length === demos.length && demos.every((d, i) => d.label === old[i].label && d.exit === old[i].exit && stable(d.output) === stable(old[i].output));
+  let next = between(page, 'evidence', evidenceRows());
+  if (!same) next = between(next, 'demos', `<script id="demos" type="application/json">\n${JSON.stringify(demos, null, 1).replaceAll('<', '\\u003c')}\n</script>`);
+  if (next !== page) {
+    if (check) problems.push('docs/index.html is out of date. Run: node scripts/docs.mjs');
+    else writeFileSync(join(root, 'docs/index.html'), next);
+  }
+
+  const readme = read('README.md');
+  if (!readme.includes(`\`\`\`bash\n${NPX} ${TRY}\n\`\`\`\n\n\`\`\`text\n${first}\n\`\`\``)) problems.push(`README.md must show this command and its real output:\n${NPX} ${TRY}\n\n${first}`);
+  if (!page.includes(`<code>${NPX} ${TRY}</code>`)) problems.push(`docs/index.html must show this command:\n${NPX} ${TRY}`);
+  for (const r of reports()) {
+    const row = readme.split('\n').find((l) => l.startsWith('|') && l.includes(`evidence/${r.file}`));
+    if (!row?.includes(passed(r)) || !row.includes(r.version.replace(/ \(.*\)$/, ''))) problems.push(`README.md has no correct line for evidence/${r.file}`);
+  }
+  return problems;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const problems = await docs({ check: process.argv.includes('--check') });
+  for (const p of problems) console.error(p);
+  process.exitCode = problems.length ? 1 : 0;
+}

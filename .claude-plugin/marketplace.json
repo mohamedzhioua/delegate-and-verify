@@ -1,0 +1,12 @@
+{
+  "name": "delegate-and-verify",
+  "owner": { "name": "mohamedzhioua" },
+  "description": "Your coding agent says \"Done, all tests pass.\" This tool checks what it really did.",
+  "plugins": [
+    {
+      "name": "delegate-and-verify",
+      "source": "./",
+      "description": "Hand a coding task to Codex, Claude Code or another coding agent and get back proof of what it really did. One skill. Needs Node 20 or later, Git 2.31 or later, and the other agent installed and signed in."
+    }
+  ]
+}

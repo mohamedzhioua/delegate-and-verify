@@ -1,15 +1,15 @@
 # Contributing
 
-## Run it with your agent (5 minutes)
+## Run it with your agent
 
 We only have Codex and Claude Code. If you use another agent, or macOS or Linux, one run from you helps everyone.
 
 ```bash
-npx delegate-and-verify prove --to codex
-npx delegate-and-verify prove --to command --name "My Agent" -- my-agent --some-flag {brief}
+npx github:mohamedzhioua/delegate-and-verify prove --to codex
+npx github:mohamedzhioua/delegate-and-verify prove --to command --name "My Agent" -- my-agent --some-flag {brief}
 ```
 
-It runs five small real jobs in a temporary repo, on your own account, and writes one JSON file. The file holds versions,
+It runs five small real jobs in a temporary repo, on your own account, and writes one JSON file. In our runs it took less than two minutes. The file holds versions,
 your operating system, times and verdicts. It holds no prompts, paths or account data. Read it, then open a pull request
 that adds it to `evidence/`. A report with failures is just as useful: say what happened.
 

@@ -16,7 +16,7 @@ Another agent does the work. The tool in this folder starts it, compares the fil
 prints one verdict. You write the task, read the proof and decide. Never judge the job by what the agent says it did.
 
 `<skill>` below is the folder you read this file from, usually one of these: `.agents/skills/delegate-and-verify`,
-`.claude/skills/delegate-and-verify`, or the same path in the home folder. If `cli.mjs` is not found there, you used the
+`.claude/skills/delegate-and-verify`, the same path in the home folder, or the folder of the Claude Code plugin. If `cli.mjs` is not found there, you used the
 wrong folder: look at the path you read this file from, and run the command again.
 
 ## 1. Write the task
@@ -38,7 +38,7 @@ node "<skill>/scripts/cli.mjs" run --to codex --brief <task file> --allow "src/b
 ```
 
 **In Codex, start it outside the sandbox.** The other agent needs the network and its own sign-in. Add these two arguments
-to the same `exec_command` call:
+to the same `exec_command` call (tried with codex-cli 0.179.0):
 
 ```text
 sandbox_permissions: "require_escalated"
@@ -59,7 +59,7 @@ user whether this repo may be shared with that agent. Never write that they agre
 - Exit code 2 means the command had a mistake and the agent did not start. Correct it and run it again; it is not a refusal.
 
 **Run it in the background.** A job can take longer than your own command limit, and if the command is killed the agent
-may go on without a verdict. The first line it prints is the run folder. The job is over when `result.json` exists there.
+may go on without a verdict. Its first line on stderr names the run folder: `[delegate-and-verify] Run folder: ...`. The job is over when `result.json` exists there.
 If the command is gone and there is no `result.json`, treat the job as failed and look at `git status` yourself.
 
 Do not change files in the repo while a job runs: your edits would count as the agent's.
