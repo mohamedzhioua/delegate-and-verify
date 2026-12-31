@@ -1,9 +1,9 @@
 // One delegated job: baseline checks, snapshot, agent, snapshot, compare, checks, verdict.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve, isAbsolute } from 'node:path';
-import { UsageError, cleanEnv, compare, gitState, gitStateChanges, openRepo, takeSnapshot, toPattern } from './snapshot.mjs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { SETTINGS, UsageError, changedFiles, cleanEnv, compare, gitState, gitStateChanges, ignoredFiles, openRepo, takeSnapshot, toPattern } from './snapshot.mjs';
 import { NotFound, findProgram, watch } from './process.mjs';
 
 export const SCHEMA = 'delegate-and-verify/1';
@@ -29,7 +29,7 @@ function footer({ readOnly, allow, checks }) {
     if (checks.length) rules.push(`These checks run after you finish, so do not run the full test suite yourself: ${checks.join(' ; ')}`);
     rules.push('End with a short report: what you changed, and anything you could not do.');
   }
-  rules.push('Do not commit, switch branch, stash, or change Git settings or hooks.');
+  rules.push('Do not stage, commit, switch branch, stash, or change Git settings or hooks.');
   return `\n\n---\nRules for this job:\n${rules.map((r) => `- ${r}`).join('\n')}\n`;
 }
 
@@ -47,34 +47,56 @@ export function lookAtFirst(files) {
   return found;
 }
 
-function makeRunDir(out, top) {
+// The real path, also when the last parts do not exist yet.
+function realPath(path) {
+  const missing = [];
+  for (let dir = resolve(path); ; dir = dirname(dir)) {
+    try {
+      return join(realpathSync.native(dir), ...missing);
+    } catch {
+      if (dirname(dir) === dir) return resolve(path);
+      missing.unshift(basename(dir));
+    }
+  }
+}
+
+// Files of this tool inside the repo would count as the agent's work.
+function checkOutside(out, top) {
+  const path = relative(realPath(top), realPath(out ?? HOME));
+  if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) return;
+  throw new UsageError(out ? '--out must be a folder outside the repo, or its files would count as changes.' : 'The temporary folder of this computer is inside the repo. Use --out with a folder outside the repo.');
+}
+
+function makeRunDir(out) {
   if (!out) {
     mkdirSync(HOME, { recursive: true });
     return mkdtempSync(join(HOME, `${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '')}-`));
   }
   const dir = resolve(out);
-  const inside = relative(top, dir);
-  if (!inside.startsWith('..') && !isAbsolute(inside)) throw new UsageError('--out must be a folder outside the repo, or its files would count as changes.');
   if (existsSync(dir) && readdirSync(dir).length) throw new UsageError(`--out ${dir} is not empty.`);
   mkdirSync(dir, { recursive: true });
   return dir;
 }
 
 // Two jobs in one working tree would be blamed for each other's changes.
-function lock(top) {
+function lock(top, longestMs) {
   const folder = join(HOME, 'locks');
   mkdirSync(folder, { recursive: true });
-  const file = join(folder, createHash('sha256').update(realpathSync(top)).digest('hex').slice(0, 24));
+  const file = join(folder, createHash('sha256').update(realPath(top)).digest('hex').slice(0, 24));
+  const mine = JSON.stringify({ pid: process.pid, until: Date.now() + longestMs, id: randomUUID() });
+  const read = () => { try { return readFileSync(file, 'utf8'); } catch { return ''; } };
+  const isMine = () => read() === mine;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      writeFileSync(file, String(process.pid), { flag: 'wx' });
-      return () => rmSync(file, { force: true });
+      writeFileSync(file, mine, { flag: 'wx' });
+      return { isMine, unlock: () => { if (isMine()) rmSync(file, { force: true }); } };
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      const owner = Number(readFileSync(file, 'utf8'));
+      let owner = {};
+      try { owner = JSON.parse(read()); } catch { /* cut off by a crash */ }
       let alive = false;
-      try { alive = owner > 0 && process.kill(owner, 0); } catch (e) { alive = e.code === 'EPERM'; }
-      if (alive) throw new UsageError(`Another job is running in this repo (process ${owner}). Wait for it, or use a separate worktree.`);
+      try { alive = owner.until > Date.now() && process.kill(owner.pid, 0); } catch (e) { alive = e.code === 'EPERM'; }
+      if (alive) throw new UsageError(`Another job is running in this repo (process ${owner.pid}). Wait for it, or use a separate worktree. If no job is running, delete ${file}`);
       rmSync(file, { force: true });
     }
   }
@@ -109,17 +131,19 @@ export async function runJob(options) {
   if (process.env[MARKER]) throw new UsageError('This is already inside a delegated job. A delegated agent may not delegate again.');
   if (!brief?.trim()) throw new UsageError('The task is empty. Give it as text, or as a file with --brief.');
   if (readOnly && (allowInput?.length || checks.length)) throw new UsageError('--read-only allows no change, so --allow and --check do not apply.');
+  if (checks.some((c) => !c.trim())) throw new UsageError('A --check is empty, so it would prove nothing.');
   const repo = await openRepo(cwd);
   const allow = readOnly ? [] : allowInput?.length ? allowInput.map(toPattern) : null;
-  const unlock = lock(repo.top);
+  checkOutside(out, repo.top);
+  const { isMine, unlock } = lock(repo.top, timeoutMs + 2 * checks.length * checkTimeoutMs + 10 * 60_000);
   let runDir;
   try {
-    runDir = makeRunDir(out, repo.top);
+    runDir = makeRunDir(out);
     return await job();
   } finally {
     unlock();
     if (runDir) rmSync(join(runDir, 'objects'), { recursive: true, force: true });
-    for (const name of ['before', 'after']) if (runDir) rmSync(join(runDir, `index-${name}`), { force: true });
+    for (const name of ['before', 'after', 'final']) if (runDir) rmSync(join(runDir, `index-${name}`), { force: true });
   }
 
   async function job() {
@@ -133,7 +157,7 @@ export async function runJob(options) {
     const result = {
       schema: SCHEMA, verdict: null, problems, startedAt: new Date().toISOString(), seconds: 0,
       agent: { id: adapter.id, name: adapter.name, model: model ?? null, effort: effort ?? null, session: null, pid: null, exitCode: null, ended: null, seconds: 0, usage: null },
-      scope: allow, readOnly, files: [], outOfScope: [], notInspected: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run', before: null, after: null })), runDir, paths,
+      scope: allow, readOnly, files: [], outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run', before: null, after: null })), runDir, paths,
     };
     const startedAt = Date.now();
     const finish = () => {
@@ -163,12 +187,15 @@ export async function runJob(options) {
     }
 
     let before;
+    let ignoredBefore;
     try {
       before = await takeSnapshot(repo, runDir, 'before');
+      ignoredBefore = new Set(await ignoredFiles(repo));
     } catch (error) {
       throw new UsageError(`Could not record the state of the repo before the job: ${error.message}`);
     }
     const stateBefore = await gitState(repo);
+    if (!isMine()) throw new UsageError('Another job started in this repo at the same moment. Run this one again when it has ended.');
 
     // The agent.
     const reader = adapter.reader?.();
@@ -206,18 +233,23 @@ export async function runJob(options) {
     if (problems.length) result.lastLines = tail(errors.trim() ? errors : seen.answer || output);
     if (r.startError) return finish();
 
-    // What really changed.
+    // What really changed. The Git state comes first: a changed setting could make the next Git command start a program.
+    const stateAfter = await gitState(repo);
+    const moved = gitStateChanges(stateBefore, stateAfter);
+    const unsafe = moved.includes(SETTINGS);
+    if (moved.length) problem('git_state_changed', `The job changed the Git state: ${moved.join(', ')}.${unsafe ? ' The files were not compared, because a Git setting can start a program.' : ''}`);
+    if (unsafe) return finish();
+    let after;
     try {
-      const after = await takeSnapshot(repo, runDir, 'after');
+      after = await takeSnapshot(repo, runDir, 'after');
       Object.assign(result, await compare(repo, runDir, before, after, allow));
+      result.newIgnored = (await ignoredFiles(repo)).filter((path) => !ignoredBefore.has(path));
       result.lookAtFirst = lookAtFirst(result.files);
     } catch (error) {
       problem('unverified', `The state of the repo after the job could not be read, so nothing is proven: ${error.message}`);
       return finish();
     }
     if (result.outOfScope.length) problem('out_of_scope', readOnly ? `${result.outOfScope.length} file(s) changed in a read-only job.` : `${result.outOfScope.length} file(s) changed outside --allow.`);
-    const moved = gitStateChanges(stateBefore, await gitState(repo));
-    if (moved.length) problem('git_state_changed', `The job changed the Git state: ${moved.join(', ')}.`);
     if (!readOnly && !result.files.length) problem('no_change', 'The agent finished, but no file changed.');
     if (problems.length) result.lastLines ??= tail(seen.answer || output); // the claim, next to what happened
     if (readOnly || problems.length) return finish(); // code from a job that went wrong is not run
@@ -232,6 +264,16 @@ export async function runJob(options) {
       if (signal?.aborted) { problem('stopped', 'The job was interrupted while the checks ran.'); return finish(); }
       check.state = describe(check.before, check.after);
       if (check.after.exitCode !== 0) problem('checks_failed', `"${check.command}" ${check.after.ended === 'timed_out' ? 'ran out of time' : `ended with exit code ${check.after.exitCode}`}.`);
+    }
+
+    // The checks ran the agent's code, so look once more.
+    const movedByChecks = gitStateChanges(stateAfter, await gitState(repo));
+    if (movedByChecks.length) problem('git_state_changed', `The Git state changed while the checks ran: ${movedByChecks.join(', ')}.`);
+    if (movedByChecks.includes(SETTINGS)) return finish();
+    try {
+      result.changedByChecks = (await changedFiles(repo, runDir, after, await takeSnapshot(repo, runDir, 'final'))).map((f) => f.path);
+    } catch (error) {
+      problem('unverified', `The state of the repo after the checks could not be read: ${error.message}`);
     }
     return finish();
   }

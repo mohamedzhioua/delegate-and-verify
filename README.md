@@ -58,7 +58,7 @@ npx delegate-and-verify run --to claude --read-only "Why does the login test fai
 | `no_change` | The agent finished and changed nothing, whatever it says | 1 |
 | `out_of_scope` | It changed a file outside `--allow`. The checks are not run | 1 |
 | `checks_failed` | A check fails | 1 |
-| `git_state_changed` | It committed, switched branch, or touched Git settings or hooks | 1 |
+| `git_state_changed` | It staged, committed, switched branch, or touched Git settings, ignore rules or hooks | 1 |
 | `stalled`, `timed_out`, `stopped` | It went silent, ran too long, or you pressed Ctrl+C. The agent and its child processes were stopped | 1 |
 | `agent_failed`, `not_started` | It ended with an error, or could not start | 1 |
 
@@ -87,16 +87,19 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent {brief}
 
 ## Read this before you trust it
 
+- **It catches an agent that is wrong, not one that attacks you.** Known tricks are tested (`tests/tricks.test.mjs`), but
+  this is not a security wall.
 - **The checks run the agent's code as you.** The agent may run in a sandbox. The checks do not: they run its code as you,
   with your network, files and tokens, before a human read it. Use a container for work you do not trust.
 - **`--allow` finds, it does not block.** A file outside the list is reported after the job, not prevented.
-- **It cannot see** ignored files, files outside the repo, a change that was undone, or a change of line endings that Git
-  converts anyway. Submodules, nested repos and files Git was told to stop watching are named as "not inspected".
+- **It cannot see** changes in files that were already ignored, files outside the repo, a change that was undone, an edit of
+  the same size with the old file time put back, or a change of line endings that Git converts anyway. New ignored files
+  are listed, but not compared with `--allow`. Submodules, nested repos and files Git was told to stop watching are named as "not inspected".
 - **How the agents run.** Codex: `workspace-write` sandbox, no approval questions. Claude Code: file tools only, no shell,
   and without your own hooks and settings.
 - It works on your current files. The tool itself never commits and writes nothing to your repo; the agent and your checks
   do. Sparse checkouts are refused for now.
-- On Windows, a process that an agent detaches on purpose can stay open after the job.
+- A process that an agent detaches on purpose can stay open after the job.
 
 No dependencies, no telemetry. It starts Git, the agent you name and your checks, and nothing else.
 

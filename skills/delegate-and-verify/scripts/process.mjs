@@ -29,7 +29,7 @@ function readShim(path) {
 
 export function findProgram(name, env = process.env) {
   const pathValue = env[Object.keys(env).find((k) => k.toUpperCase() === 'PATH')] ?? '';
-  const folders = isAbsolute(name) || /[\\/]/.test(name) ? [''] : pathValue.split(delimiter).filter(Boolean);
+  const folders = isAbsolute(name) || /[\\/]/.test(name) ? [''] : pathValue.split(delimiter).filter((f) => isAbsolute(f));
   const endings = isWindows && !extname(name) ? ['.exe', '.cmd', '.bat'] : [''];
   for (const folder of folders) {
     for (const ending of endings) {
@@ -44,7 +44,8 @@ export function findProgram(name, env = process.env) {
 export function stopTree(pid) {
   if (!pid) return;
   if (isWindows) {
-    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    // The full path: Windows looks in the current folder first, and that is the repo the agent can write to.
+    spawnSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
     return;
   }
   try { process.kill(-pid, 'SIGTERM'); } catch { return; }
@@ -114,6 +115,8 @@ export function watch({ file, args, cwd, env, shell = false, input, timeoutMs, s
     child.stdin.end(input ?? '');
     child.on('error', (error) => finish({ exitCode: null, startError: error.message }));
     child.on('exit', (code, exitSignal) => {
+      clearInterval(timer); // from here on the process number may belong to another program
+      signal?.removeEventListener('abort', onAbort);
       // A process the agent left behind can keep the pipes open for ever, so do not wait for them.
       if (!isWindows) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* nothing left */ } }
       const result = { exitCode: code, exitSignal };

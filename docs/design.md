@@ -41,14 +41,14 @@ tool knows that the checks exit 0, not that the change is correct.
 | `timed_out` / `stalled` | Over the time limit / no output for too long; the whole process tree was stopped | 1 |
 | `agent_failed` | It ended with an error, without its final message, or without an answer to a question | 1 |
 | `out_of_scope` | A changed file is outside `--allow`, or any file changed in a `--read-only` job | 1 |
-| `git_state_changed` | It committed, switched branch, or changed local refs, Git settings or hooks | 1 |
+| `git_state_changed` | It staged, committed, switched branch, or changed local refs, Git settings, ignore rules or hooks | 1 |
 | `no_change` | An edit job ended and no file changed | 1 |
 | `checks_failed` | A check exited with a code other than 0 | 1 |
 | `unverified` | Files changed, but no `--check` was given, so nothing is proven | 3 |
 | `checks_passed` | Files changed, all in scope, every check exited 0 | 0 |
 | `answered` | A `--read-only` job ended with an answer and no file changed | 0 |
 
-A usage error exits 2 and starts nothing.
+A usage error exits 2, and the agent is not started.
 
 ## How we know what changed
 
@@ -60,14 +60,20 @@ Two Git tree snapshots, one before and one after, compared with `git diff`.
   work the agent committed. It gives an exact patch of this run only.
 - Scope is checked by Git itself, with `:(exclude,glob)` pathspecs. We write no pattern matcher.
 - The index copy keeps the time of the original. A newer copy would hide an edit made in the same second.
-- We also compare HEAD, the branch, local refs, `.git/config` and the hooks. Remote-tracking refs are left out, because
-  editors fetch in the background.
+- We also compare HEAD, the branch, local refs, the staged files, the Git settings, `.git/info` and the hooks.
+  Remote-tracking refs are left out, because editors fetch in the background.
+- This comparison comes before the second snapshot. A Git setting can name a program that `git add` starts, so if the
+  settings changed, we stop there and do not compare the files.
+- Git and `taskkill` are started by their full path. By name, Windows would start a `git.exe` that lies in the repo.
+- After the checks we look once more, because they ran the agent's code. Changed files are listed; a changed Git state
+  fails the job.
 - Refused before anything starts: no repo, a sparse checkout, merge conflicts, a second job in the same working tree, or a
   repo that cannot be recorded in 2 minutes. If the second snapshot fails, the verdict is `unverified`.
 - Named as "not inspected": submodules, nested repos, and files Git was told to stop watching.
 - In a repo with Git LFS, Git's own filter may write to `.git/lfs`.
-- Not seen, and said so in the docs: ignored files, files outside the repo, changes that were undone, and changes that
-  only touch line endings when Git normalises them.
+- Not seen, and said so in the README: changes in files that were already ignored, files outside the repo, changes that were
+  undone, a same-size edit with the old file time put back, and line endings that Git normalises. New ignored files are
+  listed by name.
 
 ## Checks
 

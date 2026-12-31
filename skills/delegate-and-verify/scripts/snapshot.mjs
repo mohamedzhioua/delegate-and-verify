@@ -4,9 +4,11 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, openSync, closeSync, readFileSync, readdirSync, statSync, utimesSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { NotFound, findProgram } from './process.mjs';
 
 const SNAPSHOT_LIMIT_MS = 120_000;
-const GIT_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_PREFIX', 'GIT_COMMON_DIR'];
+const GIT_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_PREFIX', 'GIT_COMMON_DIR',
+  'GIT_LITERAL_PATHSPECS', 'GIT_GLOB_PATHSPECS', 'GIT_NOGLOB_PATHSPECS', 'GIT_ICASE_PATHSPECS'];
 
 // A problem with the repo or the command line: reported before anything starts (exit 2).
 export class UsageError extends Error {}
@@ -17,9 +19,20 @@ export function cleanEnv(env = process.env) {
   return copy;
 }
 
+// The full path of Git: by name alone, Windows would start a git.exe that lies in the repo.
+let gitProgram;
+function findGit() {
+  try {
+    return gitProgram ??= findProgram('git');
+  } catch (error) {
+    throw error instanceof NotFound ? new UsageError('Git is not installed or not on PATH.') : error;
+  }
+}
+
 function git(cwd, args, { env, allowFail = false, stdoutFd } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn('git', ['-C', cwd, '--no-optional-locks', ...args], {
+    const program = findGit();
+    const child = spawn(program.file, [...program.args, '-C', cwd, '--no-optional-locks', '-c', 'core.fsmonitor=false', ...args], {
       env: { ...cleanEnv(), LC_ALL: 'C', ...env }, stdio: ['ignore', stdoutFd ?? 'pipe', 'pipe'], windowsHide: true,
     });
     const out = [];
@@ -30,7 +43,7 @@ function git(cwd, args, { env, allowFail = false, stdoutFd } = {}) {
     child.stderr.on('data', (chunk) => err.push(chunk));
     child.on('error', (error) => {
       clearTimeout(timer);
-      reject(error.code === 'ENOENT' ? new UsageError('Git is not installed or not on PATH.') : error);
+      reject(error);
     });
     child.on('close', (status) => {
       clearTimeout(timer);
@@ -81,7 +94,7 @@ export async function takeSnapshot(repo, runDir, name) {
     utimesSync(index, atime, mtime);
   }
   const env = { ...objectEnv(repo, runDir), GIT_INDEX_FILE: index };
-  await git(repo.top, ['-c', 'core.fsmonitor=false', '-c', 'core.splitIndex=false', '-c', 'core.untrackedCache=false', '-c', 'core.safecrlf=false', '-c', 'advice.addEmbeddedRepo=false', 'add', '-A'], { env });
+  await git(repo.top, ['-c', 'core.splitIndex=false', '-c', 'core.untrackedCache=false', '-c', 'core.safecrlf=false', '-c', 'advice.addEmbeddedRepo=false', 'add', '-A'], { env });
   return (await git(repo.top, ['write-tree'], { env })).trim();
 }
 
@@ -93,14 +106,26 @@ export function toPattern(text) {
   return pattern === '.' ? '**' : pattern;
 }
 
+export async function changedFiles(repo, runDir, before, after, pathspecs = []) {
+  const parts = splitZ(await git(repo.top, ['diff', '--no-renames', '--no-ext-diff', '--name-status', '-z', before, after, '--', ...pathspecs], { env: objectEnv(repo, runDir) }));
+  const files = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) files.push({ change: { A: 'added', D: 'deleted', M: 'modified', T: 'type changed' }[parts[i]] ?? parts[i], path: parts[i + 1] });
+  return files;
+}
+
+// Ignored files are not in a snapshot. Their names are compared, so that new ones can at least be listed.
+export async function ignoredFiles(repo) {
+  const all = splitZ(await git(repo.top, ['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z']));
+  const folders = new Set(all.filter((path) => path.endsWith('/')));
+  const insideOne = (path) => {
+    for (let i = path.indexOf('/'); i !== -1 && i < path.length - 1; i = path.indexOf('/', i + 1)) if (folders.has(path.slice(0, i + 1))) return true;
+    return false;
+  };
+  return all.filter((path) => !insideOne(path));
+}
+
 export async function compare(repo, runDir, before, after, allow) {
   const env = objectEnv(repo, runDir);
-  const names = async (extra) => {
-    const parts = splitZ(await git(repo.top, ['diff', '--no-renames', '--no-ext-diff', '--name-status', '-z', before, after, '--', ...extra], { env }));
-    const files = [];
-    for (let i = 0; i + 1 < parts.length; i += 2) files.push({ change: { A: 'added', D: 'deleted', M: 'modified', T: 'type changed' }[parts[i]] ?? parts[i], path: parts[i + 1] });
-    return files;
-  };
   const savePatch = async () => {
     const patch = openSync(join(runDir, 'patch.diff'), 'w');
     try {
@@ -110,8 +135,8 @@ export async function compare(repo, runDir, before, after, allow) {
     }
   };
   const [files, outside, tree, flags] = await Promise.all([
-    names([]),
-    allow?.length ? names([':/', ...allow.map((p) => `:(top,exclude,glob)${p}`)]) : null,
+    changedFiles(repo, runDir, before, after),
+    allow?.length ? changedFiles(repo, runDir, before, after, [':/', ...allow.map((p) => `:(top,exclude,glob)${p}`)]) : null,
     git(repo.top, ['ls-tree', '-r', '-z', after], { env }),
     git(repo.top, ['ls-files', '-v', '-z']),
     savePatch(),
@@ -131,13 +156,19 @@ function hashFile(path) {
   }
 }
 
+// Git settings can name programs that `git add` starts (filters), so this one is compared before the second snapshot.
+export const SETTINGS = 'Git settings (.git/config)';
+
 // The parts of .git a job must not touch. Remote-tracking refs are left out: editors fetch in the background.
 export async function gitState(repo) {
   const run = async (args) => (await git(repo.top, args, { allowFail: true })).trim();
-  const [commit, branch, refs] = await Promise.all([
+  const [commit, branch, refs, settings, staged, flags] = await Promise.all([
     run(['rev-parse', '--verify', '--quiet', 'HEAD']),
     run(['symbolic-ref', '--quiet', 'HEAD']),
     run(['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/tags', 'refs/stash']),
+    run(['config', '--list', '-z']),
+    run(['ls-files', '-s', '-z']),
+    run(['ls-files', '-v', '-z']),
   ]);
   let hooks = [];
   try {
@@ -147,7 +178,10 @@ export async function gitState(repo) {
     commit,
     branch,
     'a local branch, tag or stash': refs,
-    '.git/config': hashFile(join(repo.commonDir, 'config')),
+    [SETTINGS]: settings,
+    'ignore rules in .git/info': ['exclude', 'attributes'].map((name) => hashFile(join(repo.commonDir, 'info', name))).join(),
+    'staged files': staged,
+    'files Git was told to stop watching': splitZ(flags).filter((l) => /^[a-zS] /.test(l)).join('\0'),
     'Git hooks': JSON.stringify(hooks),
   };
 }

@@ -81,7 +81,7 @@ export async function prove({ adapter, name, model, effort, out, signal, log }) 
     return false;
   }
   const report = {
-    schema: 'delegate-and-verify/prove/1', agent: name ?? adapter.name, adapter: adapter.id, version: version.trim().split(/\r?\n/)[0].slice(0, 80),
+    schema: 'delegate-and-verify/prove/1', agent: name ?? adapter.name, adapter: adapter.id, version: version.trim().split(/\r?\n/)[0].replace(/\S*[\\/]\S*/g, '[path]').slice(0, 80),
     model: model ?? 'default', effort: effort ?? 'default', os: `${platform()} ${release()}`, node: process.version, date: new Date().toISOString().slice(0, 10), jobs: [],
   };
   log(`${JOBS.length} small jobs are running side by side, each in its own temporary repo`);

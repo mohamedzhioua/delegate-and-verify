@@ -38,7 +38,7 @@ prove: run five small real jobs with one agent in a temporary repo and write a r
 
 Verdicts (exit code): checks_passed, answered (0); unverified (3);
   no_change, out_of_scope, checks_failed, git_state_changed, agent_failed, stalled, timed_out, stopped, not_started (1);
-  a mistake in the command (2, and nothing was started).
+  a mistake in the command, or a repo this tool cannot handle (2, and the agent was not started).
 `;
 
 const OPTIONS = {
@@ -71,6 +71,9 @@ function readStdin() {
   try { return readFileSync(0, 'utf8'); } catch { return ''; }
 }
 
+// Text from the agent may hold codes that move the cursor or clear the screen, and so fake a verdict.
+const plain = (text) => text.replaceAll('\t', '  ').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '');
+
 export function render(r) {
   const out = [`Verdict: ${r.verdict}`];
   for (const p of r.problems) out.push(`  - ${p.message}`);
@@ -88,11 +91,14 @@ export function render(r) {
     out.push('', 'Look at these first');
     for (const f of r.lookAtFirst) out.push(`  ${f.path}: ${f.why}`);
   }
+  const list = (title, names) => { if (names.length) out.push('', title, ...names.slice(0, 20).map((n) => `  ${n}`), ...(names.length > 20 ? [`  ... and ${names.length - 20} more, all in result.json`] : [])); };
+  list('New files that Git ignores (not in the patch, not compared with --allow)', r.newIgnored);
+  list('Changed while the checks ran (not in the patch)', r.changedByChecks);
   if (r.notInspected.length) out.push('', `Not inspected (submodules, nested repos, or files Git was told to stop watching): ${r.notInspected.join(', ')}`);
   if (r.lastLines) out.push('', 'Last lines from the agent', ...r.lastLines.split('\n').map((l) => `  ${l}`));
   if (r.meaning) out.push('', r.meaning);
   out.push('', `Saved in ${r.runDir}`);
-  return out.join('\n');
+  return plain(out.join('\n'));
 }
 
 async function showTools() {

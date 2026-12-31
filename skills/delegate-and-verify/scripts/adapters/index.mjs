@@ -9,7 +9,7 @@ export const adapters = { codex, claude };
 export function commandAdapter(command) {
   return {
     id: 'command',
-    name: command[0],
+    name: command[0].split(/[\\/]/).pop(), // never a full path: it can hold the name of a user
     program: command[0],
     plainText: true,
     takesBriefFile: command.some((part) => part.includes('{brief}')),

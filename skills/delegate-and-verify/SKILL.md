@@ -15,7 +15,9 @@ compatibility: Needs Node 20 or later, Git 2.31 or later, and the other agent in
 Another agent does the work. The tool in this folder starts it, compares the files before and after, runs the checks and
 prints one verdict. You write the task, read the proof and decide. Never judge the job by what the agent says it did.
 
-`<skill>` below is the folder that holds this file.
+`<skill>` below is the folder you read this file from, usually one of these: `.agents/skills/delegate-and-verify`,
+`.claude/skills/delegate-and-verify`, or the same path in the home folder. If `cli.mjs` is not found there, you used the
+wrong folder: look at the path you read this file from, and run the command again.
 
 ## 1. Write the task
 
@@ -40,7 +42,7 @@ node "<skill>/scripts/cli.mjs" run --to codex --brief <task file> --allow "src/b
 - `--check`: a command that must exit 0. Give at least one, or the job can only end as `unverified`.
 - A question or a second opinion: `--read-only`, without `--allow` and `--check`.
 - Time limit: `--timeout 30m` (default 60m). All options: `--help`.
-- Exit code 2 means the command had a mistake and nothing started. Correct it and run it again.
+- Exit code 2 means the command had a mistake and the agent did not start. Correct it and run it again; it is not a refusal.
 
 **Run it in the background.** A job can take longer than your own command limit, and if the command is killed the agent
 may go on without a verdict. The first line it prints is the run folder. The job is over when `result.json` exists there.
@@ -61,7 +63,7 @@ Do not change files in the repo while a job runs: your edits would count as the 
 | `unverified` | Nothing shows that it works. Run a check yourself, then step 4. |
 | `checks_failed` | Read the check log in the run folder. Decide between a new job with the error and fixing it yourself. |
 | `out_of_scope` | Files outside `--allow` changed, so the checks did not run. Look at each one before you run anything. |
-| `git_state_changed` | It committed, switched branch, or changed Git settings or hooks. Tell the user. |
+| `git_state_changed` | It staged, committed, switched branch, or changed Git settings or hooks. Tell the user. |
 | `no_change` | It did nothing, whatever it says. Read `report.md` for the reason. |
 | `stalled`, `timed_out`, `stopped` | It was stopped and may have left half a change. Look before you retry. |
 | `agent_failed`, `not_started` | Read the last lines: often a sign-in or a usage limit. Tell the user. |
@@ -70,6 +72,7 @@ Do not change files in the repo while a job runs: your edits would count as the 
 ## 4. Review the change
 
 Read all of `patch.diff` in the run folder. It holds this job only, not work that was already there.
+New ignored files, and files changed while the checks ran, are not in it: the output lists them.
 
 1. Start with "Look at these first": changed tests and check settings can make a check pass for the wrong reason.
 2. Compare it with the task: is anything missing, and is anything there that nobody asked for?
