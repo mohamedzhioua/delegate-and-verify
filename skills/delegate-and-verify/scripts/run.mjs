@@ -62,7 +62,7 @@ export function lookAtFirst(files) {
 }
 
 // The real path, also when the last parts do not exist yet.
-function realPath(path) {
+export function realPath(path) {
   const missing = [];
   for (let dir = resolve(path); ; dir = dirname(dir)) {
     try {

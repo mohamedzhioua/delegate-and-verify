@@ -21,6 +21,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - `prove` says that its report stays on your computer and that sharing it is your choice.
 - The README says to name the skill in Codex, because Codex 0.179 shows its model only the names of skills.
 
+### Fixed
+
+- `--continue` refused a job when its folder was named in another way than before, such as `/tmp` and `/private/tmp` on macOS.
+
 ## 0.3.0 - 2026-12-31
 
 ### Fixed

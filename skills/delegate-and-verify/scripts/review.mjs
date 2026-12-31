@@ -1,8 +1,8 @@
 // What a later job reads from the run folder of an earlier one. Nothing is written there.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { withoutRules } from './run.mjs';
+import { join } from 'node:path';
+import { realPath, withoutRules } from './run.mjs';
 import { UsageError } from './snapshot.mjs';
 
 const PATCH_LIMIT = 200 * 1024;
@@ -14,7 +14,7 @@ export function readResult(folder, action) {
 
 export function checkFolder(old, cwd, action) {
   if (!old.folder) throw new UsageError('That job was made by version 0.1, which did not save its folder. Start a new job.');
-  const same = (path) => (process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path));
+  const same = (path) => (process.platform === 'win32' ? realPath(path).toLowerCase() : realPath(path));
   if (same(old.folder) !== same(cwd)) throw new UsageError(`That job ran in ${old.folder}. ${action} it there (--cd).`);
 }
 

@@ -24,7 +24,8 @@ after(async () => {
 
 let counter = 0;
 export const folder = () => { const dir = join(root, `t${++counter}`); mkdirSync(dir); return dir; };
-export const git = (dir, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'protocol.file.allow=always', ...args], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+// Without maintenance: Git would tidy up in the background while a test copies the repo.
+export const git = (dir, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'protocol.file.allow=always', '-c', 'maintenance.auto=false', ...args], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 
 const template = folder();
 git(template, 'init', '-q', '-b', 'main');

@@ -1,10 +1,10 @@
 // A second opinion on a finished job, and what is said about its test files.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { commandAdapter } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
-import { readReview } from '../skills/delegate-and-verify/scripts/review.mjs';
+import { checkFolder, readReview } from '../skills/delegate-and-verify/scripts/review.mjs';
 import { CHECK, fake, folder, git, job, makeRepo, refused, run } from './helpers.mjs';
 
 const TASK = 'Fix add().\n\n---\nRules for this job:\n- Keep the name.\n\nThat was my own list.';
@@ -64,6 +64,16 @@ describe('--review', { concurrency: 4 }, () => {
     assert.match(brief, /a\.png b\/a\.png\nBinary file changed\. Its content is not shown\.\ndiff --git a\/b\.txt b\/b\.txt\n\+GIT binary patch\n\+literal 9\n/);
     rmSync(paths.patch);
     await isRefused(() => readReview(runDir, dir), /saved no patch/);
+  });
+
+  it('knows the folder of the job by its other name too', async () => {
+    const dir = makeRepo();
+    const { runDir } = await job(dir, ['fix']);
+    const link = join(folder(), 'link');
+    symlinkSync(dir, link, 'junction'); // on macOS, /tmp and /var are such links
+    readReview(runDir, link);
+    checkFolder({ folder: link }, dir, 'Continue');
+    await isRefused(() => checkFolder({ folder: link }, makeRepo(), 'Continue'), /Continue it there/);
   });
 
   it('refuses a task that is not the one the job was started with', async () => {
