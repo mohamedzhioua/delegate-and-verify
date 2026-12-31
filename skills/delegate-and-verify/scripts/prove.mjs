@@ -75,7 +75,7 @@ export async function prove({ adapter, name, model, effort, out, signal, log }) 
   let version = '';
   try {
     const program = findProgram(adapter.program);
-    await watch({ file: program.file, args: [...program.args, '--version'], env: cleanEnv(), timeoutMs: 15_000, onOut: (c) => { version += c; } });
+    await watch({ file: program.file, args: [...program.args, ...(adapter.versionArgs ?? ['--version'])], env: cleanEnv(), timeoutMs: 15_000, onOut: (c) => { version += c; } });
   } catch (error) {
     console.log(`Cannot start: ${error.message}`);
     return false;

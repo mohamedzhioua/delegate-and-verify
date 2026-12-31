@@ -1,4 +1,4 @@
-# Design: delegate-and-verify v0.1
+# Design: delegate-and-verify
 
 Status: built as described, 2026-12-31.
 
@@ -14,7 +14,7 @@ npx github:mohamedzhioua/delegate-and-verify run --to codex --brief task.md \
 The tool starts the agent, waits, looks at what really changed, runs the checks itself and prints one verdict.
 The same thing works from inside Claude Code or Codex through one Agent Skill.
 
-## Commands in v0.1
+## Commands
 
 - `run`: one delegated job, one verdict.
 - `tools`: which agents are supported, installed here, and how each was tested.
@@ -24,10 +24,11 @@ The same thing works from inside Claude Code or Codex through one Agent Skill.
 ## Which agents
 
 - `--to codex` and `--to claude`: built-in adapters, run for real by us.
+- `--to copilot`, `cursor`, `devin`, `mcode`, `muse`, `pi`, `zcode`: in `adapters/others.mjs`, not run by us. An agent gets a name there only if
+  delegate-skills has a live edit on record, the task goes by stdin or file, and it works in the folder it is started in.
 - `--to command -- <any command>`: any other tool. The brief goes to stdin, or to a file whose path replaces
-  `{brief}`. The proof works the same, because it looks at the files and not at the tool. This is how v0.1 already
+  `{brief}`. The proof works the same, because it looks at the files and not at the tool. This
   covers every agent, without claiming we tested it.
-- Later: one small adapter file per tool (start command, how to read its output).
 
 ## The verdict
 
@@ -114,6 +115,6 @@ The tool never commits. You, or your agent, review the patch and commit.
   commits, leaves a child process, edits a file that was already modified. CI on Windows, macOS and Linux.
 - `prove` runs its five jobs side by side, each in its own repo. Its report holds the name, version, model and effort of the agent, the system, the date, times and verdicts.
 
-## Not in v0.1
+## Not built
 
-Review by a second agent (v0.2), adapters for the other tools (v0.3), resume, worktrees, parallel runs, saved lanes.
+Review by a second agent, `prove` with a job that looks for files written outside the repo, worktrees, parallel runs, saved lanes.

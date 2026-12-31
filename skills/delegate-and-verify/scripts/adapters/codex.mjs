@@ -2,13 +2,15 @@
 export default {
   id: 'codex',
   name: 'OpenAI Codex CLI',
+  canContinue: true,
   program: 'codex',
   tested: 'codex-cli 0.179.0 on Windows 11, 2026-12-31: 5 of 5 real jobs',
 
-  args({ readOnly, model, effort }) {
+  args({ readOnly, model, effort, session }) {
     return [
       'exec', '--json',
       '--sandbox', readOnly ? 'read-only' : 'workspace-write',
+      ...(session ? ['resume', session] : []), // every -c comes after it: Codex drops the ones before
       '-c', 'approval_policy=never',
       ...(model ? ['-m', model] : []),
       ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []),
