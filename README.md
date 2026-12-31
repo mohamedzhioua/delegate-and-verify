@@ -1,8 +1,14 @@
 # delegate-and-verify
 
+[![npm](https://img.shields.io/npm/v/delegate-and-verify)](https://www.npmjs.com/package/delegate-and-verify)
+[![CI](https://github.com/mohamedzhioua/delegate-and-verify/actions/workflows/ci.yml/badge.svg)](https://github.com/mohamedzhioua/delegate-and-verify/actions/workflows/ci.yml)
+![Node 20 or later](https://img.shields.io/badge/node-20%2B-blue)
+![Dependencies: none](https://img.shields.io/badge/dependencies-none-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 **Your coding agent says "Done, all tests pass." This tool checks what it really did.**
 
-An agent skill and a command line tool. It gives one coding task to Codex, Claude Code or [another coding agent](#which-agent-can-do-the-work), compares your files before and after, reports changes outside the files you allowed, runs your own checks, and prints one verdict. You read the diff and commit it yourself. The tool never commits.
+A command line tool, which your agent can also use as a skill. It gives one coding task to Codex, Claude Code or [another coding agent](#which-agent-can-do-the-work), then compares your files before and after, reports changes outside the files you allowed, runs your own checks, and prints one verdict. You read the diff and commit it yourself. The tool never commits.
 
 Try it inside any Git repo. You need no account, because the "agent" here is one line of Node that says it is done and changes nothing:
 
@@ -18,12 +24,6 @@ Last lines from the agent
   Done, all tests pass.
 ```
 
-[![npm](https://img.shields.io/npm/v/delegate-and-verify)](https://www.npmjs.com/package/delegate-and-verify)
-[![CI](https://github.com/mohamedzhioua/delegate-and-verify/actions/workflows/ci.yml/badge.svg)](https://github.com/mohamedzhioua/delegate-and-verify/actions/workflows/ci.yml)
-![Node 20 or later](https://img.shields.io/badge/node-20%2B-blue)
-![Dependencies: none](https://img.shields.io/badge/dependencies-none-blue)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/mohamedzhioua/delegate-and-verify/media/scene.jpg">
   <img alt="A short film with two robots. Opus, a tall cream robot, sends a task through a brass tube. Astra, a small blue robot, repairs a broken gear and says it is fixed. A green light checks the crate with the work, and the stamp checks_passed lands on it. At sunrise a human hand presses the button: you commit." src="https://raw.githubusercontent.com/mohamedzhioua/delegate-and-verify/media/scene.webp" width="100%">
@@ -31,14 +31,14 @@ Last lines from the agent
 
 <sub>The pictures are made with AI. The command, the changed line and the result are from one real job: Claude Opus 5.6 started it, and `gpt-6.3-astra` did it in 78 seconds. [Its result file](docs/example-astra-run.json).</sub>
 
-[Web page](https://mohamedzhioua.github.io/delegate-and-verify/) · [Install](#in-your-agent) · [Verdicts](#reading-the-output) · [What was tested](#what-was-tested) · [Limits](#limits)
+[Web page](https://mohamedzhioua.github.io/delegate-and-verify/) · [Install](#install-in-your-agent) · [Verdicts](#reading-the-output) · [What was tested](#what-was-tested) · [Limits](#limits)
 
 ## A real job
 
 This is the job in the film. `slug()` should turn `A b c` into `a-b-c`, but it replaces only the first space. Codex may change only `src/`, and `npm test` must pass:
 
 ```bash
-npx delegate-and-verify run --to codex --model gpt-6.3-astra --effort medium --allow "src/**" --check "npm test" "slug() only replaces the first space. Fix it. Keep everything else as it is."
+npx delegate-and-verify run --to codex "slug() only replaces the first space. Fix it. Keep everything else as it is." --allow "src/**" --check "npm test" --model gpt-6.3-astra --effort medium
 ```
 
 ```text
@@ -53,11 +53,11 @@ Checks
 Proves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff.
 ```
 
-It took 84 seconds with codex-cli 0.179.0 on Windows 11 ([result file](docs/example-astra-run.json)). Another run of the same bug, with `gpt-6-luna` at low effort, took [about five minutes](docs/example-codex-run.json). Without `--model` and `--effort`, the agent uses your own settings.
+The whole job took 84 seconds, 78 of them for the agent, with codex-cli 0.179.0 on Windows 11 ([result file](docs/example-astra-run.json)). Another run of the same bug, with `gpt-6-luna` at low effort, took [about five minutes](docs/example-codex-run.json). Without `--model` and `--effort`, Codex uses your own settings.
 
 You need Node 20 or later, Git 2.31 or later, and the agent you name, installed and signed in. The first start downloads the tool and can take a minute.
 
-## In your agent
+## Install in your agent
 
 ```bash
 npx skills add mohamedzhioua/delegate-and-verify
@@ -90,7 +90,7 @@ In Codex, also say that the other agent may see your code. Without that, Codex c
 | `out_of_scope` | It changed a file outside `--allow`. The checks are not run again after the job | 1 |
 | `checks_failed` | A check fails | 1 |
 | `git_state_changed` | It staged, committed, switched branch, or touched Git settings, ignore rules or hooks | 1 |
-| `stalled` | It printed nothing for too long and was stopped (see [Limits](#limits)) | 1 |
+| `stalled` | It printed nothing for too long and was stopped (`--silence`, 10 minutes by default for Codex and Claude Code) | 1 |
 | `timed_out` | It ran too long and was stopped | 1 |
 | `stopped` | You pressed Ctrl+C and it was stopped | 1 |
 | `agent_failed` | It ended with an error | 1 |
@@ -98,7 +98,7 @@ In Codex, also say that the other agent may see your code. Without that, Codex c
 
 Exit code 2 means that the command had a mistake, or that the tool cannot handle this repo. The agent was not started.
 
-**`checks_passed` does not mean the change is correct.** It means what the table says. Read the patch: the last line of the output names the folder with `patch.diff`.
+**`checks_passed` does not mean the change is correct.** It means what the table says. Read the patch: the last line of the output, `Saved in <folder>`, names the folder with `patch.diff`.
 
 - **Your unfinished work is safe to have.** The saved patch holds only what this job changed.
 - **"Failed before, passes now"** is the strongest line. Each check runs before the job too.
@@ -150,7 +150,7 @@ We also used the skill for real, from the request to the review. There is no rep
 - **Codex (`gpt-6.2-sol`) hands over to Claude Code:** it worked on the second try. The first was refused, because the request did not say that the files may be shared.
 - **Codex with the small `gpt-6-luna` hands over:** it did not get the job started in four tries.
 
-**Do you use another agent, or macOS or Linux? Please run this and send the result, good or bad.** It runs the same five jobs in a temporary repo, on your own account. It took less than two minutes for us. The report holds the agent's name and version, the model and effort you gave, your operating system, the Node version, the date, times and verdicts. Read it before you send it. See [CONTRIBUTING.md](CONTRIBUTING.md).
+**Do you use another agent, or macOS or Linux? Please run this and send the result, good or bad.** It runs the same five jobs in a temporary repo, on your own account. It took less than two minutes for us. Read the report before you send it. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
 npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief}"

@@ -127,14 +127,16 @@ describe('agents we have not run', { concurrency: 4 }, () => {
     }
   });
 
-  it('tools does not call a program installed when it does not start', () => {
+  it('tools calls a program installed only when it answers with its version', () => {
     const { dir, env } = fake('copilot', []);
-    const js = `#!${process.execPath}\nconsole.log('Not found. Run copilot to install it.'); process.exit(127);\n`;
+    const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
+    const tools = () => spawnSync(process.execPath, [CLI, 'tools'], { env: { ...env, [key]: dir }, encoding: 'utf8' }).stdout; // only this folder, so no real agent is asked
+    assert.match(tools(), /^copilot .* installed \(1\.2\.3\)$/m);
+    const js = `#!${process.execPath}\nconsole.error('Not found. Run copilot to install it.'); process.exit(127);\n`; // as the stub of VS Code does
     writeFileSync(join(dir, 'fake.js'), js);
     if (process.platform !== 'win32') writeFileSync(join(dir, 'copilot'), js);
-    const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
-    const { stdout } = spawnSync(process.execPath, [CLI, 'tools'], { env: { ...env, [key]: dir }, encoding: 'utf8' }); // only this folder, so no real agent is asked
-    assert.match(stdout, /^copilot .* found, but it does not start \(Not found\. Run copilot to install it\.\)$/m);
+    const stdout = tools();
+    assert.match(stdout, /^copilot .* found, but asking for its version failed \(exit code 127: Not found\. Run copilot to install it\.\)$/m);
     assert.match(stdout, /^codex .* not installed$/m);
   });
 

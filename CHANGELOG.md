@@ -2,11 +2,11 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
-## 0.2.1 - not released
+## 0.2.1 - 2026-12-31
 
 ### Fixed
 
-- `tools` said "installed" for a program that is found but does not start, such as the `copilot` stub of VS Code.
+- `tools` said "installed" for a program that is found but does not answer with a version, such as the `copilot` stub of VS Code. It now shows the exit code and the message of that program.
 
 ### Changed
 

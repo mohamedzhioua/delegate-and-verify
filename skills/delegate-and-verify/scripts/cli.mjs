@@ -126,9 +126,10 @@ async function showTools() {
     try {
       const program = findProgram(adapter.program);
       let text = '';
-      const end = await watch({ file: program.file, args: [...program.args, ...(adapter.versionArgs ?? ['--version'])], env: cleanEnv(), timeoutMs: 15_000, onOut: (c) => { text += c; } });
-      const line = text.trim().split(/\r?\n/)[0];
-      state = end.exitCode === 0 ? `installed (${line || 'no version shown'})` : `found, but it does not start (${line || `exit code ${end.exitCode}`})`; // VS Code puts a stub named copilot on PATH
+      let errors = '';
+      const end = await watch({ file: program.file, args: [...program.args, ...(adapter.versionArgs ?? ['--version'])], env: cleanEnv(), timeoutMs: 15_000, onOut: (c) => { text += c; }, onErr: (c) => { errors += c; } });
+      const line = (text.trim() || errors.trim()).split(/\r?\n/)[0];
+      state = end.exitCode === 0 ? `installed (${line || 'no version shown'})` : `found, but asking for its version failed (exit code ${end.exitCode ?? 'none'}${line ? `: ${line}` : ''})`; // VS Code puts a stub named copilot on PATH
     } catch { /* not installed */ }
     console.log(`${adapter.id.padEnd(8)} ${adapter.name.padEnd(18)} ${state}\n         tested: ${adapter.tested}${adapter.risk ? `\n         risk:   ${adapter.risk}` : ''}`);
   }
