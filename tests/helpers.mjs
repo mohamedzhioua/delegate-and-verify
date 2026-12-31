@@ -13,7 +13,13 @@ import { UsageError } from '../skills/delegate-and-verify/scripts/snapshot.mjs';
 export const FAKE = fileURLToPath(new URL('./fake-agent.mjs', import.meta.url));
 export const CLI = fileURLToPath(new URL('../skills/delegate-and-verify/scripts/cli.mjs', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'dav-test-'));
-after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+after(async () => {
+  // Windows can hold a folder for a moment after the last program in it has ended.
+  for (let tries = 0; ; tries++) {
+    try { return rmSync(root, { recursive: true, force: true }); } catch (error) { if (tries === 50) throw error; }
+    await new Promise((done) => setTimeout(done, 200));
+  }
+});
 
 let counter = 0;
 export const folder = () => { const dir = join(root, `t${++counter}`); mkdirSync(dir); return dir; };

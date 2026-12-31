@@ -3,8 +3,11 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { commandAdapter } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
+import { watch } from '../skills/delegate-and-verify/scripts/process.mjs';
 import { runJob } from '../skills/delegate-and-verify/scripts/run.mjs';
 import { CHECK, FAKE, folder, git, job, makeRepo, patch, paths } from './helpers.mjs';
+
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
 describe('verdicts', { concurrency: 6 }, () => {
   it('checks_passed: a red check turns green, and only this job is in the patch', async () => {
@@ -44,7 +47,6 @@ describe('verdicts', { concurrency: 6 }, () => {
 
   it('stalled: a silent agent and its child process are both stopped', async () => {
     const signs = join(folder(), 'signs');
-    const wait = (ms) => new Promise((done) => setTimeout(done, ms));
     const r = await job(makeRepo(), ['hang', signs], { silenceMs: 3000 });
     assert.equal(r.verdict, 'stalled');
     await wait(500);
@@ -58,6 +60,23 @@ describe('verdicts', { concurrency: 6 }, () => {
   it('timed_out: the time limit stops the agent', async () => {
     const r = await job(makeRepo(), ['hang', join(folder(), 'pids')], { timeoutMs: 1500 });
     assert.equal(r.verdict, 'timed_out');
+  });
+
+  it('stopped: nothing survives an interruption while the agent is starting', async () => {
+    for (const ms of [20, 40, 60, 80]) {
+      const signs = join(folder(), 'signs');
+      const abort = new AbortController();
+      setTimeout(() => abort.abort(), ms);
+      const r = await watch({ file: process.execPath, args: [FAKE, 'hang', signs], cwd: folder(), env: process.env, signal: abort.signal });
+      assert.equal(r.ended, 'stopped');
+      const size = () => (existsSync(signs) ? readFileSync(signs).length : 0);
+      await wait(500);
+      const seen = size();
+      await wait(500);
+      assert.equal(size(), seen, `interrupted after ${ms} ms, and a program of the agent goes on`);
+    }
+    const already = await watch({ file: process.execPath, args: [FAKE, 'nothing'], signal: AbortSignal.abort() });
+    assert.equal(already.pid, null, 'an interrupted job starts nothing');
   });
 
   it('stopped: an interruption stops the agent and still writes the result', async () => {

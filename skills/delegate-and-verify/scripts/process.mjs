@@ -1,5 +1,5 @@
 // Starting programs without a shell, watching them, and stopping the whole process tree.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 
@@ -41,16 +41,51 @@ export function findProgram(name, env = process.env) {
   throw new NotFound(`"${name}" was not found on PATH.`);
 }
 
-export function stopTree(pid) {
-  if (!pid) return;
-  if (isWindows) {
-    // The full path: Windows looks in the current folder first, and that is the repo the agent can write to.
-    spawnSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-    return;
+// Full paths: Windows looks in the current folder first, and that is the repo the agent can write to.
+const system = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
+const runHidden = (file, args) => new Promise((done) => {
+  let text = '';
+  const child = spawn(join(system, file), args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  child.stdout.on('data', (chunk) => { text += chunk.toString('latin1'); });
+  child.on('error', () => done(''));
+  child.on('close', () => done(text));
+});
+
+const LIST = 'Get-CimInstance -Query "SELECT ProcessId,ParentProcessId,CreationDate FROM Win32_Process" | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $(([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds())" }';
+async function listPrograms() {
+  const text = await runHidden('WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', LIST]);
+  return [...text.matchAll(/^(\d+) (\d+) (\d+)/gm)].map(([, id, parent, created]) => ({ id: Number(id), parent: Number(parent), created: Number(created) }));
+}
+
+// taskkill takes a list of the programs first, so one that starts at that moment escapes it. This looks again until
+// a list shows none of them. Resolves to false when that could not be confirmed.
+async function stopWindowsTree(pid, since) {
+  const stopped = new Map(); // process number -> when we stopped it. Windows gives old numbers to new programs.
+  const kill = async (id) => {
+    const text = await runHidden('taskkill.exe', ['/PID', String(id), '/T', '/F']);
+    // The text also names the parent of each program, and the parent of the first one is this tool.
+    for (const n of [id, ...(text.match(/\d+/g) ?? []).map(Number)]) if (n !== process.pid) stopped.set(n, Date.now());
+  };
+  await kill(pid);
+  for (const end = Date.now() + 60_000; Date.now() < end; await new Promise((done) => setTimeout(done, 200))) {
+    const all = await listPrograms();
+    if (!all.length) continue; // the list failed, so it says nothing
+    const created = new Map(all.map((p) => [p.id, p.created]));
+    const isOurs = (id) => stopped.has(id) && !(created.get(id) > stopped.get(id));
+    const left = all.filter((p) => p.created >= since && (isOurs(p.id) || isOurs(p.parent))); // never one older than the agent
+    if (!left.length) return true;
+    for (const p of left) await kill(p.id);
   }
-  try { process.kill(-pid, 'SIGTERM'); } catch { return; }
+  return false;
+}
+
+export async function stopTree(pid, since = 0) {
+  if (!pid) return true;
+  if (isWindows) return stopWindowsTree(pid, since);
+  try { process.kill(-pid, 'SIGTERM'); } catch { return true; }
   const hard = setTimeout(() => { try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ } }, 3000);
   hard.unref();
+  return true;
 }
 
 function lines(onLine) {
@@ -72,18 +107,21 @@ function lines(onLine) {
 // Runs one program to its end. `ended` says why it ended: exit, timed_out, stalled, stopped or lingered.
 export function watch({ file, args, cwd, env, shell = false, input, timeoutMs, silenceMs, lingerMs = 30_000, isBusy, isDone, onLine, onOut, onErr, onTick, signal }) {
   return new Promise((resolvePromise) => {
+    if (signal?.aborted) return resolvePromise({ ended: 'stopped', seconds: 0, pid: null, exitCode: null });
     const started = Date.now();
     let lastOutput = started;
     let doneAt = null;
     let ended = null;
     let settled = false;
+    let stopping = null;
     const child = spawn(file, args ?? [], { cwd, env, shell, stdio: ['pipe', 'pipe', 'pipe'], detached: !isWindows, windowsHide: true });
     const reader = lines((line) => onLine?.(line));
 
     const stop = (why) => {
       if (ended) return;
       ended = why;
-      stopTree(child.pid);
+      stopping = stopTree(child.pid, started);
+      stopping.then(() => setTimeout(() => finish({ exitCode: null }), 5000).unref()); // if its end is never reported
     };
     const timer = setInterval(() => {
       const now = Date.now();
@@ -96,9 +134,8 @@ export function watch({ file, args, cwd, env, shell = false, input, timeoutMs, s
     }, 250);
     const onAbort = () => stop('stopped');
     signal?.addEventListener('abort', onAbort, { once: true });
-    if (signal?.aborted) onAbort();
 
-    const finish = (result) => {
+    const finish = async (result) => {
       if (settled) return;
       settled = true;
       clearInterval(timer);
@@ -106,7 +143,8 @@ export function watch({ file, args, cwd, env, shell = false, input, timeoutMs, s
       reader.end();
       child.stdout?.destroy();
       child.stderr?.destroy();
-      resolvePromise({ ended: ended ?? 'exit', seconds: Math.round((Date.now() - started) / 100) / 10, pid: child.pid ?? null, ...result });
+      const allStopped = await (stopping ?? true);
+      resolvePromise({ ended: ended ?? 'exit', allStopped, seconds: Math.round((Date.now() - started) / 100) / 10, pid: child.pid ?? null, ...result });
     };
 
     child.stdout.on('data', (chunk) => { lastOutput = Date.now(); onOut?.(chunk); reader.push(chunk); });
