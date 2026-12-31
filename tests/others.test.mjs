@@ -112,11 +112,30 @@ describe('agents we have not run', { concurrency: 4 }, () => {
     for (const a of Object.values(others)) {
       assert.match(a.tested, /^not run by us\./);
       assert.ok(a.risk, `${a.id} needs a risk text`);
-      for (const flag of a.args({ briefPath: '', briefDir: '', cwd: '' }).filter((x) => /yolo|force|yes-always|auto-approve|allow-all|disable-approval|^--trust/.test(x))) assert.ok(a.risk.includes(flag), `${a.id}: the risk text does not name ${flag}`);
+      for (const flag of a.args({ briefPath: '', briefDir: '', cwd: '' }).filter((x) => /yolo|smart|force|yes-always|auto-approve|allow-all|disable-approval|auto-resolve|trust/.test(x))) assert.ok(a.risk.includes(flag), `${a.id}: the risk text does not name ${flag}`);
     }
   });
 
+  it('an event in a shape that we do not know never ends the tool', () => {
+    for (const a of Object.values(others).filter((x) => x.reader)) {
+      for (const odd of [5, null, {}, [null, 7], [{ type: 'text' }]]) {
+        const reader = a.reader();
+        for (const e of [{ type: 'result', result: odd }, { type: 'assistant.message', data: { content: odd } }, { type: 'assistant.message' }, { type: 'tool.execution_complete', data: odd }, { type: 'item.completed', item: { type: 'agent_message', content: odd } },
+          { type: 'exec.completed', result: odd }, { payload_type: 'run.terminal.completed', payload: odd }, { type: 'message_end', message: { role: 'assistant', content: odd } }, { type: 'message_end', message: odd }]) reader.read(e);
+        assert.equal(typeof reader.seen.answer, 'string', a.id);
+      }
+    }
+  });
+
+  it('copilot: a tool it was not allowed to use is a failure, although it exits 0', async () => {
+    const denied = { type: 'tool.execution_complete', data: { success: false, error: { code: 'denied', message: 'shell' } } };
+    const r = await run(makeRepo(), ['--to', 'copilot', '--read-only', 'why?'], fake('copilot', [denied, ...EXPECTED.copilot.lines], { edits: false }));
+    assert.equal(r.result.verdict, 'agent_failed');
+    assert.match(r.stdout, /not allowed to use a tool: shell/);
+  });
+
   it('gives a command to try, and no name, for the others', () => {
+    assert.equal(commands.find((c) => c.id === 'commandcode').line.split(' ')[0], process.platform === 'win32' ? 'cmdc' : 'cmd'); // cmd is the shell of Windows
     for (const c of commands) {
       assert.ok(!Object.hasOwn(adapters, c.id) && c.why, c.id);
       const r = spawnSync(process.execPath, [CLI, 'run', '--to', c.id, 'x'], { encoding: 'utf8' });
@@ -174,7 +193,7 @@ describe('--continue', { concurrency: 4 }, () => {
     const dir = makeRepo();
     assert.match((await run(dir, ['--continue', dir, 'x'], p)).stderr, /no job to continue/);
     const old = folder();
-    for (const [agent, message] of [[{ id: 'cursor', name: 'Cursor Agent', session: 'a' }, /cannot be continued/], [{ id: 'codex', session: null }, /no session/], [{ id: 'codex', session: '--last' }, /no session/]]) {
+    for (const [agent, message] of [[{ id: 'cursor', name: 'Cursor Agent', session: 'a' }, /cannot be continued/], [{ id: 'codex', session: null }, /no session/], [{ id: 'codex', session: '--last' }, /no session/], [{ id: 'codex', session: 'abc-1' }, /did not save its folder/]]) {
       writeFileSync(join(old, 'result.json'), JSON.stringify({ agent }));
       const r = await run(dir, ['--continue', old, 'x'], p);
       assert.equal(r.status, 2);

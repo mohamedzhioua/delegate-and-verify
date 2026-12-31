@@ -126,7 +126,7 @@ In Codex, also say that the other agent may see your code. Codex has to start it
 | Z.AI ZCode | `--to zcode` | No |
 | Any other agent with a command line | `--to command -- <its command>` | No |
 
-For the seven agents that we have not run, the start command comes from [delegate-skills](https://github.com/amElnagdy/delegate-skills), where an edit by that agent is on record. Our tests only check that we start exactly that command and can read its answer. Most of them work without asking you, so the tool prints the full command and its risk before it starts.
+For the seven agents that we have not run, the start command comes from [delegate-skills](https://github.com/amElnagdy/delegate-skills), where an edit by that agent is on record. Our tests only check that we start that command and can read its answer. Most of them work without asking you, so the tool prints the full command and its risk before it starts.
 
 `tools` also knows Google Antigravity, Aider, Cline, CodeNeter, Command Code, Grok Build, Kimi Code, Oh My Pi, OpenCode, Qoder CLI, TRAE CLI, Mistral Vibe and Warp. They have no `--to` name yet. It says why, and for most of them it prints a line you can try with `--to command`.
 
@@ -159,7 +159,7 @@ npx github:mohamedzhioua/delegate-and-verify prove --to command --name "My Agent
 | `run ... --read-only "Why does the login test fail?"` | A question. Any changed file is a problem |
 | `run --continue <run folder> "<correction>"` | Go on in the session of an earlier job, with Codex or Claude Code. It gets its own verdict and its own patch |
 | `run ... --timeout 30m` | Stop the agent after this time (default 60m) |
-| `tools` | All 22 agents we know, what is installed here, and who has run each one |
+| `tools` | The 22 agents we know, who has run each one, its risk, and which of the first nine are installed here |
 | `prove --to codex` | Five small real jobs with one agent, and a report |
 
 `--help` shows every option.
@@ -181,6 +181,7 @@ It starts Git, the agent you name, your checks through your shell and, on Window
 
 - **Codex** runs in its `workspace-write` sandbox and asks no approval questions.
 - **Claude Code** gets file tools only, no shell, and does not load your user, project or local settings. Settings managed by an organisation still apply.
+- **The seven agents that we have not run** get the options that stop them from asking you. Most of them have no sandbox, so they can run commands and write outside the repo, and the tool does not see that. `tools` shows the risk of each one.
 
 The tool itself never commits, and `run` keeps its own files outside your repo. The agent and your checks write to it. So does `prove`, which puts its report in the folder you are in, and Git LFS may write to `.git/lfs`.
 

@@ -29,7 +29,7 @@ run: start one job and print one verdict
   --continue <run folder>  go on in the session of an earlier job (Codex and Claude Code), for a correction
   --cd <folder>          work in this folder (default: here)
   --timeout <time>       stop the agent after this long (default 60m)
-  --silence <time>       stop the agent when it prints nothing for this long (default 10m; off for "command"; 0 = off)
+  --silence <time>       stop the agent when it prints nothing for this long (default 10m for Codex and Claude Code, off for all others; 0 = off)
   --check-timeout <time> stop one check after this long (default 15m)
   --no-baseline          do not run the checks before the job
   --model, --effort      passed to the agent
@@ -80,7 +80,9 @@ function readSession(folder, to, cwd) {
   if (!adapters[id]?.canContinue) throw new UsageError(`A job of ${old.agent?.name ?? 'this agent'} cannot be continued. Start a new job and say what is wrong.`);
   if (to && to !== id) throw new UsageError(`That job was done by ${id}, so it cannot continue with ${to}.`);
   if (typeof session !== 'string' || !/^\w[\w-]*$/.test(session)) throw new UsageError('That job has no session to continue. Start a new job.');
-  if (old.folder && resolve(old.folder) !== cwd) throw new UsageError(`That job ran in ${old.folder}. Continue it there (--cd).`);
+  if (!old.folder) throw new UsageError('That job was made by version 0.1, which did not save its folder. Start a new job.');
+  const same = (path) => (process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path));
+  if (same(old.folder) !== same(cwd)) throw new UsageError(`That job ran in ${old.folder}. Continue it there (--cd).`);
   return { to: id, session };
 }
 
@@ -127,7 +129,7 @@ async function showTools() {
       await watch({ file: program.file, args: [...program.args, ...(adapter.versionArgs ?? ['--version'])], env: cleanEnv(), timeoutMs: 15_000, onOut: (c) => { text += c; } });
       state = `installed (${text.trim().split(/\r?\n/)[0] || 'no version shown'})`;
     } catch { /* not installed */ }
-    console.log(`${adapter.id.padEnd(8)} ${adapter.name.padEnd(18)} ${state}\n         tested: ${adapter.tested}`);
+    console.log(`${adapter.id.padEnd(8)} ${adapter.name.padEnd(18)} ${state}\n         tested: ${adapter.tested}${adapter.risk ? `\n         risk:   ${adapter.risk}` : ''}`);
   }
   console.log('\nNo ready start yet. Not run by us. Use --to command -- <the line>:');
   for (const c of commands) console.log(`${c.id.padEnd(11)} ${c.name}: ${c.why}\n            ${c.line ?? 'no line'}`);
