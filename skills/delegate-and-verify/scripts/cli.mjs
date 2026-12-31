@@ -1,0 +1,158 @@
+#!/usr/bin/env node
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { adapters, commandAdapter } from './adapters/index.mjs';
+import { findProgram, watch } from './process.mjs';
+import { prove } from './prove.mjs';
+import { exitCodeFor, runJob } from './run.mjs';
+import { UsageError, cleanEnv } from './snapshot.mjs';
+
+const HELP = `delegate-and-verify: give a coding task to any coding agent and get back proof, not a claim.
+
+  delegate-and-verify run --to codex "median() is wrong for an even count of numbers" --allow "src/**" --check "npm test"
+  delegate-and-verify run --to claude --brief task.md --allow src/billing --check "npm test"
+  delegate-and-verify run --to codex --read-only "Why does the login test fail?"
+  delegate-and-verify run --to command --brief task.md --check "npm test" -- my-agent --file {brief}
+  delegate-and-verify tools
+  delegate-and-verify prove --to codex
+
+run: start one job and print one verdict
+  --to <name>            codex, claude, or command (any other agent: put its command after --)
+  "<task>"               the task as text, or:
+  --brief <file>         the task from a file (- reads it from stdin)
+  --allow <pattern>      a file, folder or pattern the agent may change, from the repo root; repeat for more
+  --check <command>      a command that must exit 0 after the job; repeat for more
+  --read-only            ask a question; any changed file is a problem
+  --cd <folder>          work in this folder (default: here)
+  --timeout <time>       stop the agent after this long (default 60m)
+  --silence <time>       stop the agent when it prints nothing for this long (default 10m; off for "command"; 0 = off)
+  --check-timeout <time> stop one check after this long (default 15m)
+  --no-baseline          do not run the checks before the job
+  --model, --effort      passed to the agent
+  --out <folder>         where to save the run (default: a new temporary folder)
+
+tools: the supported agents, what is installed here, and how each was tested
+prove: run five small real jobs with one agent in a temporary repo and write a report
+  --to, --model, --effort, --out <file>, --name <agent name, for "command">
+
+Verdicts (exit code): checks_passed, answered (0); unverified (3);
+  no_change, out_of_scope, checks_failed, git_state_changed, agent_failed, stalled, timed_out, stopped, not_started (1);
+  a mistake in the command (2, and nothing was started).
+`;
+
+const OPTIONS = {
+  to: { type: 'string' }, brief: { type: 'string' }, allow: { type: 'string', multiple: true }, check: { type: 'string', multiple: true },
+  'read-only': { type: 'boolean' }, cd: { type: 'string' }, timeout: { type: 'string' }, silence: { type: 'string' }, 'check-timeout': { type: 'string' },
+  'no-baseline': { type: 'boolean' }, model: { type: 'string' }, effort: { type: 'string' }, out: { type: 'string' }, name: { type: 'string' },
+  help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
+};
+
+export function parseTime(text, option) {
+  const m = /^(\d+(?:\.\d+)?)(s|m|h)?$/.exec(text);
+  if (!m || (!m[2] && Number(m[1]) !== 0)) throw new UsageError(`${option} "${text}" is not a time. Write it like 90s, 30m or 2h.`);
+  const ms = Number(m[1]) * { s: 1000, m: 60_000, h: 3_600_000 }[m[2] ?? 's'];
+  if (ms > 24 * 3_600_000) throw new UsageError(`${option} can be at most 24h.`);
+  return ms;
+}
+
+function pickAdapter(to, command) {
+  if (!to) throw new UsageError('Say who should do the work: --to codex, --to claude, or --to command -- <any agent command>.');
+  if (to === 'command') {
+    if (!command.length) throw new UsageError('--to command needs the agent command after --, for example: --to command -- my-agent --file {brief}');
+    return commandAdapter(command);
+  }
+  if (!Object.hasOwn(adapters, to)) throw new UsageError(`"${to}" is not built in (built in: ${Object.keys(adapters).join(', ')}). Any other agent works with: --to command -- <its command>`);
+  if (command.length) throw new UsageError('A command after -- is only for --to command.');
+  return adapters[to];
+}
+
+function readStdin() {
+  try { return readFileSync(0, 'utf8'); } catch { return ''; }
+}
+
+export function render(r) {
+  const out = [`Verdict: ${r.verdict}`];
+  for (const p of r.problems) out.push(`  - ${p.message}`);
+  if (r.verdict === 'answered') out.push('', readFileSync(r.paths.report, 'utf8').trim());
+  if (r.files.length) {
+    out.push('', `Changed ${r.files.length} file(s)${r.readOnly ? '' : r.scope ? `, allowed: ${r.scope.join(', ')}` : ', scope: not limited (no --allow)'}`);
+    for (const f of r.files.slice(0, 40)) out.push(`  ${f.change.padEnd(9)} ${f.path}${r.outOfScope.includes(f.path) ? '   <- outside the allowed files' : ''}`);
+    if (r.files.length > 40) out.push(`  ... and ${r.files.length - 40} more, all in result.json`);
+  }
+  if (r.checks.length) {
+    out.push('', 'Checks');
+    for (const c of r.checks) out.push(`  ${c.command}: ${c.state}${c.after ? ` (exit ${c.after.exitCode ?? 'none'}, ${c.after.seconds} s, ${c.after.outputLines} lines of output)` : ''}`);
+  }
+  if (r.lookAtFirst.length) {
+    out.push('', 'Look at these first');
+    for (const f of r.lookAtFirst) out.push(`  ${f.path}: ${f.why}`);
+  }
+  if (r.notInspected.length) out.push('', `Not inspected (submodules, nested repos, or files Git was told to stop watching): ${r.notInspected.join(', ')}`);
+  if (r.lastLines) out.push('', 'Last lines from the agent', ...r.lastLines.split('\n').map((l) => `  ${l}`));
+  if (r.meaning) out.push('', r.meaning);
+  out.push('', `Saved in ${r.runDir}`);
+  return out.join('\n');
+}
+
+async function showTools() {
+  for (const adapter of Object.values(adapters)) {
+    let state = 'not installed';
+    try {
+      const program = findProgram(adapter.program);
+      let text = '';
+      await watch({ file: program.file, args: [...program.args, '--version'], env: cleanEnv(), timeoutMs: 15_000, onOut: (c) => { text += c; } });
+      state = `installed (${text.trim().split(/\r?\n/)[0] || 'no version shown'})`;
+    } catch { /* not installed */ }
+    console.log(`${adapter.id.padEnd(8)} ${adapter.name.padEnd(18)} ${state}\n         tested: ${adapter.tested}`);
+  }
+  console.log('command  any other agent    --to command -- <its command>\n         tested: the proof works with any command; we ran only the agents above');
+}
+
+async function main(argv) {
+  const cut = argv.indexOf('--');
+  const command = cut === -1 ? [] : argv.slice(cut + 1);
+  let parsed;
+  try {
+    parsed = parseArgs({ args: cut === -1 ? argv : argv.slice(0, cut), options: OPTIONS, allowPositionals: true });
+  } catch (error) {
+    throw new UsageError(error.message);
+  }
+  const { values: v, positionals: [action, ...rest] } = parsed;
+  if (v.version) return console.log(JSON.parse(readFileSync(new URL('./version.json', import.meta.url), 'utf8')).version);
+  if (v.help || !action || action === 'help') return console.log(HELP);
+  if (action === 'tools') return showTools();
+  if (action !== 'run' && action !== 'prove') throw new UsageError(`"${action}" is not a command. Use run, tools or prove.`);
+
+  const abort = new AbortController();
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => abort.abort());
+  const log = (text) => console.error(`[delegate-and-verify] ${text}`);
+  const adapter = pickAdapter(v.to, command);
+  const shared = { adapter, model: v.model, effort: v.effort, signal: abort.signal, log };
+
+  if (action === 'prove') {
+    if (rest.length) throw new UsageError(`Unexpected text: ${rest.join(' ')}`);
+    const ok = await prove({ ...shared, name: v.name, out: v.out && resolve(v.out) });
+    process.exitCode = ok ? 0 : 1;
+    return;
+  }
+
+  if (rest.length > 1) throw new UsageError(`The task arrived in ${rest.length} pieces, so nothing was started. Quotes inside a task confuse some shells: put the task in a file and use --brief <file>.`);
+  if (rest.length && v.brief) throw new UsageError('Give the task once: as text, or with --brief.');
+  let brief = rest[0];
+  if (v.brief) {
+    try { brief = v.brief === '-' ? readStdin() : readFileSync(v.brief, 'utf8'); } catch { throw new UsageError(`Could not read the task file ${v.brief}.`); }
+  }
+  const time = (key) => (v[key] === undefined ? undefined : parseTime(v[key], `--${key}`));
+  const result = await runJob({
+    ...shared, brief, cwd: resolve(v.cd ?? '.'), allow: v.allow, checks: v.check, readOnly: v['read-only'], baseline: !v['no-baseline'],
+    timeoutMs: time('timeout'), silenceMs: time('silence'), checkTimeoutMs: time('check-timeout'), out: v.out,
+  });
+  console.log(render(result));
+  process.exitCode = exitCodeFor(result.verdict);
+}
+
+main(process.argv.slice(2)).catch((error) => {
+  console.error(error instanceof UsageError ? `delegate-and-verify: ${error.message}` : error);
+  process.exitCode = error instanceof UsageError ? 2 : 1;
+});

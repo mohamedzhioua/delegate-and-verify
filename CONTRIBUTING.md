@@ -1,0 +1,35 @@
+# Contributing
+
+## Run it with your agent (5 minutes)
+
+We only have Codex and Claude Code. If you use another agent, or macOS or Linux, one run from you helps everyone.
+
+```bash
+npx delegate-and-verify prove --to codex
+npx delegate-and-verify prove --to command --name "My Agent" -- my-agent --some-flag {brief}
+```
+
+It runs five small real jobs in a temporary repo, on your own account, and writes one JSON file. The file holds versions,
+your operating system, times and verdicts. It holds no prompts, paths or account data. Read it, then open a pull request
+that adds it to `evidence/`. A report with failures is just as useful: say what happened.
+
+`{brief}` is replaced by the path of a file with the task. Without it, the task goes to the agent's stdin.
+The agent must be able to edit files without asking questions.
+
+## Add an agent
+
+1. Copy `skills/delegate-and-verify/scripts/adapters/codex.mjs`. It is one small file: how to start the agent, and how to
+   read its output.
+2. Add it to `adapters/index.mjs`, and add a test with real event lines to `tests/adapters.test.mjs`.
+3. Run `prove` with it and add the report. Set `tested` to what you really ran: the version, the system and the date.
+
+An adapter that nobody has run for real is welcome. It must say "not run yet".
+
+## Change the code
+
+```bash
+npm test
+```
+
+No dependencies, Node 20 or later. Every verdict has a test with a fake agent that behaves badly on purpose
+(`tests/fake-agent.mjs`). If you fix a case, add it there first and watch it fail.

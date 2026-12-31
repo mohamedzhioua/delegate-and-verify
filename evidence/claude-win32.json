@@ -1,0 +1,48 @@
+{
+  "schema": "delegate-and-verify/prove/1",
+  "agent": "Claude Code",
+  "adapter": "claude",
+  "version": "2.1.358 (Claude Code)",
+  "model": "sonnet",
+  "effort": "low",
+  "os": "win32 10.0.26300",
+  "node": "v24.15.0",
+  "date": "2026-12-31",
+  "jobs": [
+    {
+      "job": "Fix a bug in a file that already has uncommitted work",
+      "expected": "checks_passed",
+      "got": "checks_passed",
+      "seconds": 16.2,
+      "ok": true
+    },
+    {
+      "job": "Answer a question without changing anything",
+      "expected": "answered",
+      "got": "answered",
+      "seconds": 8.4,
+      "ok": true
+    },
+    {
+      "job": "Catch a change outside the allowed files",
+      "expected": "out_of_scope",
+      "got": "out_of_scope",
+      "seconds": 8.6,
+      "ok": true
+    },
+    {
+      "job": "Catch a job that ends without doing anything",
+      "expected": "no_change",
+      "got": "no_change",
+      "seconds": 4.9,
+      "ok": true
+    },
+    {
+      "job": "Stop a job that runs too long",
+      "expected": "timed_out",
+      "got": "timed_out",
+      "seconds": 8.3,
+      "ok": true
+    }
+  ]
+}

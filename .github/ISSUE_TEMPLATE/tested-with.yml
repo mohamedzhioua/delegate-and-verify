@@ -1,0 +1,15 @@
+name: I ran it with my agent
+description: Share a prove report, good or bad
+labels: [evidence]
+body:
+  - type: input
+    id: agent
+    attributes: { label: Agent and version }
+    validations: { required: true }
+  - type: textarea
+    id: report
+    attributes: { label: The JSON file written by "prove", render: json }
+    validations: { required: true }
+  - type: textarea
+    id: notes
+    attributes: { label: Anything that surprised you }

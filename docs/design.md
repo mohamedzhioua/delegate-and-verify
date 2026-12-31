@@ -1,0 +1,113 @@
+# Design: delegate-and-verify v0.1
+
+Status: built as described, 2026-12-31.
+
+**Promise:** give a coding task to any coding agent and get back proof, not a claim.
+
+## What a user does
+
+```bash
+npx delegate-and-verify run --to codex --brief task.md \
+  --allow "src/billing/**" --check "npm test" --timeout 30m
+```
+
+The tool starts the agent, waits, looks at what really changed, runs the checks itself and prints one verdict.
+The same thing works from inside Claude Code or Codex through one Agent Skill.
+
+## Commands in v0.1
+
+- `run`: one delegated job, one verdict.
+- `tools`: which agents are supported, installed here, and how each was tested.
+- `prove --to <tool>`: runs a fixed set of small real jobs in a temporary repo and writes a report a contributor can
+  put in a pull request. We use the same command for our own live evidence.
+
+## Which agents
+
+- `--to codex` and `--to claude`: built-in adapters, run for real by us.
+- `--to command -- <any command>`: any other tool. The brief goes to stdin, or to a file whose path replaces
+  `{brief}`. The proof works the same, because it looks at the files and not at the tool. This is how v0.1 already
+  covers every agent, without claiming we tested it.
+- Later: one small adapter file per tool (start command, how to read its output).
+
+## The verdict
+
+One verdict, plus a list of every problem found. Worst first. `checks_passed` is not called "verified" on purpose: the
+tool knows that the checks exit 0, not that the change is correct.
+
+| Verdict | Meaning | Exit code |
+|---|---|---|
+| `not_started` | The agent is missing or could not start | 1 |
+| `stopped` | The user interrupted the job | 1 |
+| `timed_out` / `stalled` | Over the time limit / no output for too long; the whole process tree was stopped | 1 |
+| `agent_failed` | It ended with an error, without its final message, or without an answer to a question | 1 |
+| `out_of_scope` | A changed file is outside `--allow`, or any file changed in a `--read-only` job | 1 |
+| `git_state_changed` | It committed, switched branch, or changed local refs, Git settings or hooks | 1 |
+| `no_change` | An edit job ended and no file changed | 1 |
+| `checks_failed` | A check exited with a code other than 0 | 1 |
+| `unverified` | Files changed, but no `--check` was given, so nothing is proven | 3 |
+| `checks_passed` | Files changed, all in scope, every check exited 0 | 0 |
+| `answered` | A `--read-only` job ended with an answer and no file changed | 0 |
+
+A usage error exits 2 and starts nothing.
+
+## How we know what changed
+
+Two Git tree snapshots, one before and one after, compared with `git diff`.
+
+- A snapshot is: copy `.git/index` to a temp file, `git add -A` into that copy, `git write-tree`. New objects go to a
+  temp object folder (`GIT_OBJECT_DIRECTORY`, with the real one as an alternate), so the user's repo gets nothing.
+- This handles files that were already modified before the run, new files, deletions, spaces and non-English names, and
+  work the agent committed. It gives an exact patch of this run only.
+- Scope is checked by Git itself, with `:(exclude,glob)` pathspecs. We write no pattern matcher.
+- The index copy keeps the time of the original. A newer copy would hide an edit made in the same second.
+- We also compare HEAD, the branch, local refs, `.git/config` and the hooks. Remote-tracking refs are left out, because
+  editors fetch in the background.
+- Refused before anything starts: no repo, a sparse checkout, merge conflicts, a second job in the same working tree, or a
+  repo that cannot be recorded in 2 minutes. If the second snapshot fails, the verdict is `unverified`.
+- Named as "not inspected": submodules, nested repos, and files Git was told to stop watching.
+- In a repo with Git LFS, Git's own filter may write to `.git/lfs`.
+- Not seen, and said so in the docs: ignored files, files outside the repo, changes that were undone, and changes that
+  only touch line endings when Git normalises them.
+
+## Checks
+
+- Each `--check` runs before the agent (baseline) and after it. "Failed before, passes now" is the strongest proof;
+  "passed before, fails now" is a regression. `--no-baseline` skips the first run.
+- Checks run in the repo, through the shell, as the user, with their own time limit. They execute code the agent just
+  wrote: this is the same risk as running the tests yourself, and the docs say so.
+- The order is: checks, snapshot, agent, stop the process tree, snapshot, compare, checks. If anything went wrong before the
+  second round of checks, they are not run.
+- Changed test files and check settings (`package.json` scripts, CI files) are listed under "Look at these first", because a
+  green check means less when the check itself was edited.
+
+## Running the agent
+
+- No shell. On Windows we read the npm `.cmd` shim to find the real `.js` or `.exe` and start that.
+- The brief goes to stdin. The tool adds a short footer from its own flags: allowed files, checks that will be run,
+  "do not commit". So the agent is told exactly what it will be judged on.
+- Time limit (default 60 minutes) and silence limit (default 10 minutes; off for `--to command`; paused while Codex runs a
+  command). Stop means the whole tree:
+  `taskkill /T /F` on Windows, the process group elsewhere.
+- If the agent reported its last event but the process stays open for 30 seconds, we stop it and go on.
+- Codex: `codex exec --json --sandbox workspace-write`, approvals off. Claude: `claude -p --restricted`, `acceptEdits`,
+  and only the tools Read, Glob, Grep, Edit and Write. It gets no shell, because we run the checks, and no user hooks.
+- A delegated agent that calls the tool again is refused (an environment marker).
+
+## What is saved
+
+A folder outside the repo: `brief.md`, `events.jsonl`, `stderr.txt`, `report.md` (the agent's own words), `patch.diff`,
+one log per check, and `result.json` (schema `delegate-and-verify/1`), written last and in one step.
+The tool never commits. You, or your agent, review the patch and commit.
+
+## Shape of the code
+
+- Node 20 or later, no dependencies, MIT. One engine and one adapter file per tool.
+- `npx skills add` copies only the skill folder, so the engine lives in `skills/delegate-and-verify/scripts/` and the
+  npm package points to the same files. One copy.
+- Tests use a fake agent that behaves badly on purpose: writes nothing, writes outside the scope, hangs, goes silent,
+  commits, leaves a child process, edits a file that was already modified. CI on Windows, macOS and Linux.
+- `prove` runs its five jobs side by side, each in its own repo. Its report holds versions, times and verdicts only.
+
+## Not in v0.1
+
+Review by a second agent (v0.2), adapters for the other tools (v0.3), resume, worktrees, parallel runs, saved lanes.
