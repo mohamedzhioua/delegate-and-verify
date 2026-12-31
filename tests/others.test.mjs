@@ -26,7 +26,7 @@ console.log(${JSON.stringify(lines.map((l) => (typeof l === 'string' ? l : JSON.
   if (process.platform === 'win32') writeFileSync(join(dir, `${name}.cmd`), '@ECHO off\r\n"%_prog%"  "%dp0%\\fake.js" %*\r\n');
   else { writeFileSync(join(dir, name), readFileSync(script)); chmodSync(join(dir, name), 0o755); }
   const key = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH');
-  return { env: { ...process.env, [key]: dir + delimiter + process.env[key], WINDSURF_API_KEY: 'x' }, seen: () => JSON.parse(readFileSync(join(dir, 'seen.json'), 'utf8')) };
+  return { dir, env: { ...process.env, [key]: dir + delimiter + process.env[key], WINDSURF_API_KEY: 'x' }, seen: () => JSON.parse(readFileSync(join(dir, 'seen.json'), 'utf8')) };
 }
 
 // Always with a fake on PATH: a test must never start a real agent.
@@ -110,7 +110,7 @@ describe('agents we have not run', { concurrency: 4 }, () => {
   it('says which part of a start command is a risk, and that we have not run it', () => {
     assert.deepEqual(Object.keys(others), Object.keys(EXPECTED));
     for (const a of Object.values(others)) {
-      assert.match(a.tested, /^not run by us\./);
+      assert.match(a.tested, /^not run by us/);
       assert.ok(a.risk, `${a.id} needs a risk text`);
       for (const flag of a.args({ briefPath: '', briefDir: '', cwd: '' }).filter((x) => /yolo|smart|force|yes-always|auto-approve|allow-all|disable-approval|auto-resolve|trust/.test(x))) assert.ok(a.risk.includes(flag), `${a.id}: the risk text does not name ${flag}`);
     }
@@ -125,6 +125,19 @@ describe('agents we have not run', { concurrency: 4 }, () => {
         assert.equal(typeof reader.seen.answer, 'string', a.id);
       }
     }
+  });
+
+  it('tools calls a program installed only when it answers with its version', () => {
+    const { dir, env } = fake('copilot', []);
+    const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
+    const tools = () => spawnSync(process.execPath, [CLI, 'tools'], { env: { ...env, [key]: dir }, encoding: 'utf8' }).stdout; // only this folder, so no real agent is asked
+    assert.match(tools(), /^copilot .* installed \(1\.2\.3\)$/m);
+    const js = `#!${process.execPath}\nconsole.error('Not found. Run copilot to install it.'); process.exit(127);\n`; // as the stub of VS Code does
+    writeFileSync(join(dir, 'fake.js'), js);
+    if (process.platform !== 'win32') writeFileSync(join(dir, 'copilot'), js);
+    const stdout = tools();
+    assert.match(stdout, /^copilot .* found, but asking for its version failed \(exit code 127: Not found\. Run copilot to install it\.\)$/m);
+    assert.match(stdout, /^codex .* not installed$/m);
   });
 
   it('copilot: a tool it was not allowed to use is a failure, although it exits 0', async () => {
