@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { docs } from '../scripts/docs.mjs';
 import { adapters } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
+import { commands } from '../skills/delegate-and-verify/scripts/adapters/others.mjs';
 import { VERDICTS, exitCodeFor } from '../skills/delegate-and-verify/scripts/run.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -40,6 +41,13 @@ describe('documents', { concurrency: 4 }, () => {
       const { tested } = adapters[r.adapter];
       for (const part of [r.version.replace(/ \(.*\)$/, ''), r.date, `${r.jobs.filter((j) => j.ok).length} of ${r.jobs.length}`]) assert.ok(tested.includes(part), `${r.adapter}: "${tested}" does not say ${part}`);
     }
+  });
+
+  it('README names every agent, and says for each if we have run it', () => {
+    const readme = read('README.md');
+    for (const a of Object.values(adapters)) assert.ok(readme.includes(`| ${a.name} | \`--to ${a.id}\` | ${a.preset ? 'No' : '**Yes**'}`), a.name);
+    const list = /^`tools` also knows .*$/m.exec(readme)[0];
+    for (const c of commands) assert.ok(list.includes(c.name.replace(/ Agent CLI$/, '')), c.name);
   });
 
   it('no document tells people to run the npm name before we own it', () => {

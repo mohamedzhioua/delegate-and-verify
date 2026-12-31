@@ -1,7 +1,7 @@
 ---
 name: delegate-and-verify
 description: >-
-  Hand a coding task or a question to another coding agent (Codex, Claude Code, or any agent with a command line) and
+  Hand a coding task or a question to another coding agent (Codex, Claude Code, Copilot, Cursor, or any agent with a command line) and
   get back proof of what it really did: the exact files changed, whether they stay inside the allowed files, and the
   result of the user's own checks. Use when the user asks to delegate, for example "have Codex fix this", "ask Claude to
   write the tests", "give this to another agent", "get a second opinion from Codex". Do not use for a task that is
@@ -51,7 +51,8 @@ them. Do not change Git settings to get around it. Say that approval was refused
 The other agent sends the files it reads to its own service. If the approval is refused for that reason, stop and ask the
 user whether this repo may be shared with that agent. Never write that they agreed if they did not say so.
 
-- `--to`: `codex`, `claude`, or `command` for any other agent, with its command after `--`.
+- `--to`: `codex` or `claude`. Also `copilot`, `cursor`, `devin`, `mcode`, `muse`, `pi` and `zcode`: we have not run these, and most work without asking, so tell the
+  user before the first job. `command` is for any other agent, with its command after `--`. `tools` lists all of them and what is installed.
 - `--allow`: every file, folder or pattern it may change. Include the test files if it should write tests.
 - `--check`: a command that must exit 0. Give at least one, or the job can only end as `unverified`.
 - A question or a second opinion: `--read-only`, without `--allow` and `--check`.
@@ -90,8 +91,9 @@ New ignored files, and files changed while the checks ran, are not in it: the ou
 ## 5. Decide
 
 - **Good:** tell the user what changed, the verdict and the check results. The tool never commits. You commit only if they asked you to.
-- **Needs a correction:** start a new job. Say what is wrong and what must stay. After two failed corrections, stop and
-  tell the user.
+- **Needs a correction:** with Codex or Claude Code, add `--continue <run folder>` instead of `--to`, and write only what is
+  wrong and what must stay. Give `--allow`, `--check`, `--model` and `--effort` again: they are not taken over. With another agent, start a new job.
+  After two failed corrections, stop and tell the user.
 - **Wrong:** ask before you undo anything. The repo may also hold the user's own unfinished work.
 
 Always report the verdict word, the checks with their exit codes, and anything you did not verify.

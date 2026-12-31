@@ -2,7 +2,7 @@
 
 **Your coding agent says "Done, all tests pass." This tool checks what it really did.**
 
-Delegate a coding task to Codex or Claude Code, from your terminal or from inside the other agent. Get proof of what it really did, read the diff, and commit it yourself. The tool never commits.
+Delegate a coding task to Codex, Claude Code or [another coding agent](#which-agent-can-do-the-work), from your terminal or from inside the agent you already use. Get proof of what it really did, read the diff, and commit it yourself. The tool never commits.
 
 It does not ask the agent how it went. It compares your files before and after, checks that only the files you allowed were changed, runs your own checks, and prints one verdict with an exit code.
 
@@ -111,13 +111,32 @@ In Codex, also say that the other agent may see your code. Codex has to start it
 
 > Have Claude fix the slug bug. You may share the files of this repo with Claude.
 
+## Which agent can do the work
+
+| Agent | How | Run by us? |
+|---|---|---|
+| OpenAI Codex CLI | `--to codex` | **Yes**, see [below](#what-was-tested) |
+| Claude Code | `--to claude` | **Yes**, see [below](#what-was-tested) |
+| GitHub Copilot CLI | `--to copilot` | No |
+| Cursor Agent | `--to cursor` | No |
+| Devin CLI | `--to devin` | No |
+| MiniMax Code | `--to mcode` | No |
+| Muse Code | `--to muse` | No |
+| Pi | `--to pi` | No |
+| Z.AI ZCode | `--to zcode` | No |
+| Any other agent with a command line | `--to command -- <its command>` | No |
+
+For the seven agents that we have not run, the start command comes from [delegate-skills](https://github.com/amElnagdy/delegate-skills), where an edit by that agent is on record. Our tests only check that we start exactly that command and can read its answer. Most of them work without asking you, so the tool prints the full command and its risk before it starts.
+
+`tools` also knows Google Antigravity, Aider, Cline, CodeNeter, Command Code, Grok Build, Kimi Code, Oh My Pi, OpenCode, Qoder CLI, TRAE CLI, Mistral Vibe and Warp. They have no `--to` name yet. It says why, and for most of them it prints a line you can try with `--to command`.
+
 ## What was tested
 
 | Agent | How | Real jobs that ended as expected |
 |---|---|---|
 | Codex | `--to codex` | 5 of 5: codex-cli 0.179.0, `gpt-6-luna` at low effort, Windows 11 ([report](evidence/codex-win32.json)) |
 | Claude Code | `--to claude` | 5 of 5: Claude Code 2.1.358, `sonnet` at low effort, Windows 11 ([report](evidence/claude-win32.json)) |
-| Another agent | `--to command -- <its command>` | Not run by us. It must be able to edit files without asking questions |
+| All others | see the table above | Not run by us |
 
 This is one run of five small jobs for each agent. Older versions were not run.
 
@@ -138,8 +157,9 @@ npx github:mohamedzhioua/delegate-and-verify prove --to command --name "My Agent
 | `run ... --allow "src/**" --allow "test/**"` | The files, folders or patterns the agent may change |
 | `run ... --check "npm test" --check "npm run lint"` | Commands that must exit 0 after the job |
 | `run ... --read-only "Why does the login test fail?"` | A question. Any changed file is a problem |
+| `run --continue <run folder> "<correction>"` | Go on in the session of an earlier job, with Codex or Claude Code. It gets its own verdict and its own patch |
 | `run ... --timeout 30m` | Stop the agent after this time (default 60m) |
-| `tools` | The supported agents, what is installed here, and how each was tested |
+| `tools` | All 22 agents we know, what is installed here, and who has run each one |
 | `prove --to codex` | Five small real jobs with one agent, and a report |
 
 `--help` shows every option.
@@ -166,7 +186,7 @@ The tool itself never commits, and `run` keeps its own files outside your repo. 
 
 ## Thanks
 
-The idea comes from [delegate-skills](https://github.com/amElnagdy/delegate-skills) by amElnagdy (MIT), which covers 22 CLIs and says how each was tested. Use it for a tool we have not run. Here, the tool itself records what changed, compares it with an allowed list, runs your checks and returns an exit code.
+The idea comes from [delegate-skills](https://github.com/amElnagdy/delegate-skills) by amElnagdy (MIT). It starts 22 CLIs, has run most of them, and says how. Our start commands for agents that we have not run come from there ([notice](skills/delegate-and-verify/THIRD-PARTY-NOTICES.md)), so use it if you need one of those today. Here, the tool itself records what changed, compares it with an allowed list, runs your checks and returns an exit code.
 
 ## Contribute
 

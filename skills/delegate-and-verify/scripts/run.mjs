@@ -8,6 +8,7 @@ import { NotFound, findProgram, watch } from './process.mjs';
 
 export const SCHEMA = 'delegate-and-verify/1';
 const MARKER = 'DELEGATE_AND_VERIFY_RUN';
+const ARGUMENT_LIMIT = (process.platform === 'win32' ? 12 : 120) * 1024; // the system refuses longer command lines
 const HOME = join(tmpdir(), `delegate-and-verify${process.getuid ? `-${process.getuid()}` : ''}`); // one per user: /tmp is shared
 
 // Worst first. The verdict is the first one that applies; `problems` lists them all.
@@ -126,13 +127,15 @@ const tail = (text, count = 20) => text.trimEnd().split(/\r?\n/).slice(-count).j
 export async function runJob(options) {
   const {
     adapter, brief, cwd = process.cwd(), allow: allowInput = null, checks = [], readOnly = false, baseline = true, withFooter = true,
-    timeoutMs = 60 * 60_000, silenceMs = adapter.plainText ? 0 : 10 * 60_000, checkTimeoutMs = 15 * 60_000, lingerMs,
-    model, effort, out, signal, log = () => {},
+    timeoutMs = 60 * 60_000, silenceMs = adapter.plainText || adapter.preset ? 0 : 10 * 60_000, checkTimeoutMs = 15 * 60_000, lingerMs,
+    model, effort, session = null, out, signal, log = () => {},
   } = options;
 
   if (process.env[MARKER]) throw new UsageError('This is already inside a delegated job. A delegated agent may not delegate again.');
   if (!brief?.trim()) throw new UsageError('The task is empty. Give it as text, or as a file with --brief.');
   if (readOnly && (allowInput?.length || checks.length)) throw new UsageError('--read-only allows no change, so --allow and --check do not apply.');
+  if (model && adapter.noModel) throw new UsageError(`We know no model option for ${adapter.name}. Set the model in the tool itself.`);
+  if (effort && adapter.noEffort) throw new UsageError(`We know no effort option for ${adapter.name}. Set it in the tool itself.`);
   if (checks.some((c) => !c.trim())) throw new UsageError('A --check is empty, so it would prove nothing.');
   const repo = await openRepo(cwd);
   const allow = readOnly ? [] : allowInput?.length ? allowInput.map(toPattern) : null;
@@ -151,6 +154,7 @@ export async function runJob(options) {
   async function job() {
     const paths = Object.fromEntries([['brief', 'brief.md'], ['events', adapter.plainText ? 'output.txt' : 'events.jsonl'], ['stderr', 'stderr.txt'], ['report', 'report.md'], ['patch', 'patch.diff'], ['result', 'result.json']].map(([k, v]) => [k, join(runDir, v)]));
     const text = brief.trimEnd() + (withFooter ? footer({ readOnly, allow, checks }) : '\n');
+    if (adapter.takesTaskArgument && Buffer.byteLength(text) > ARGUMENT_LIMIT) throw new UsageError(`The task is too long for an argument ({task}): at most ${ARGUMENT_LIMIT / 1024} KB here.`);
     writeFileSync(paths.brief, text);
     log(`Run folder: ${runDir}`);
 
@@ -159,7 +163,7 @@ export async function runJob(options) {
     const result = {
       schema: SCHEMA, verdict: null, problems, startedAt: new Date().toISOString(), seconds: 0,
       agent: { id: adapter.id, name: adapter.name, model: model ?? null, effort: effort ?? null, session: null, pid: null, exitCode: null, ended: null, seconds: 0, usage: null },
-      scope: allow, readOnly, files: [], outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
+      scope: allow, readOnly, folder: cwd, continues: session, files: [], outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
     };
     const startedAt = Date.now();
     const finish = () => {
@@ -207,10 +211,12 @@ export async function runJob(options) {
     const stderr = createWriteStream(paths.stderr);
     const env = { ...cleanEnv(), [MARKER]: '1' };
     for (const name of adapter.dropEnv ?? []) delete env[name];
+    const args = adapter.args({ readOnly, model, effort, session, cwd, task: text, briefPath: paths.brief, briefDir: runDir });
+    if (adapter.preset) log(`We have not run ${adapter.name} ourselves. ${adapter.risk}\n  ${[adapter.program, ...args].join(' ')}`);
     log(`${adapter.name} is working`);
     let nextNote = 30;
     const r = await watch({
-      file: program.file, args: [...program.args, ...adapter.args({ readOnly, model, effort, briefPath: paths.brief })],
+      file: program.file, args: [...program.args, ...args],
       cwd, env, input: adapter.takesBriefFile ? '' : text, timeoutMs, silenceMs, lingerMs, signal,
       isBusy: reader?.isBusy, isDone: () => reader?.seen.done,
       onOut: (chunk) => { events.write(chunk); if (!reader) output = (output + chunk).slice(-64 * 1024); },
@@ -230,7 +236,7 @@ export async function runJob(options) {
     else if (r.ended === 'stalled') problem('stalled', `The agent printed nothing for ${Math.round(silenceMs / 1000)} s and was stopped (--silence).`);
     else if (seen.error) problem('agent_failed', seen.error);
     else if (r.ended === 'exit' && r.exitCode !== 0) problem('agent_failed', `The agent ended with exit code ${r.exitCode}. ${tail(errors || output, 5)}`.trim());
-    else if (!seen.done) problem('agent_failed', 'The agent ended without its final message.');
+    else if (!seen.done && !adapter.endsWithExit) problem('agent_failed', 'The agent ended without its final message.');
     else if (readOnly && !seen.answer.trim()) problem('agent_failed', 'The agent ended without an answer.');
     if (problems.length) result.lastLines = tail(errors.trim() ? errors : seen.answer || output);
     if (r.startError) return finish();

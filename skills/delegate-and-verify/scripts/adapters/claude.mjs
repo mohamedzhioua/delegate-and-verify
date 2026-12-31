@@ -3,12 +3,13 @@
 export default {
   id: 'claude',
   name: 'Claude Code',
+  canContinue: true,
   program: 'claude',
   tested: 'Claude Code 2.1.358 on Windows 11, 2026-12-31: 5 of 5 real jobs',
 
-  args({ readOnly, model, effort }) {
+  args({ readOnly, model, effort, session }) {
     return [
-      '-p', '--output-format', 'stream-json', '--verbose',
+      '-p', ...(session ? ['--resume', session] : []), '--output-format', 'stream-json', '--verbose',
       '--restricted', '--strict-mcp-config', '--disable-slash-commands',
       '--tools', readOnly ? 'Read,Glob,Grep' : 'Read,Glob,Grep,Edit,Write',
       ...(readOnly ? [] : ['--permission-mode', 'acceptEdits']),
