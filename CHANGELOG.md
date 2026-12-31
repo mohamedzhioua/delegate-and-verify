@@ -2,19 +2,26 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.4.0 - 2026-12-31
 
 ### Added
 
 - `--to` for 20 agents that we have not run: GitHub Copilot CLI, OpenCode, Gemini CLI, Google Antigravity CLI, Grok Build, Devin CLI, Aider, Cline CLI, Goose, Qwen Code, Kimi Code, Mistral Vibe, Amp, Factory Droid, Qoder CLI, TRAE CLI, Command Code, MiniMax Code, Muse Code and Pi. Each start command is written from the maker's own documentation, read on 2026-12-31. Before the start, the tool prints the command, its risk and the link.
 - `tools` lists them with their risk and the link, and `prove --to <name>` works with them.
 - `--read-only`, `--model` and `--effort` are refused for an agent when we know no documented option for it.
+- When every check passed before the job too, the output says that none of them shows that this change works.
+- `evals/`: 14 requests that test when the skill starts and when it stays out.
 
-## 0.2.1 - 2026-12-31
+### Changed
+
+- The skill has a shorter description, puts a "Done when" line in the task, and asks for a test that fails without the change when no check fails today.
+- The README says to name the skill in Codex, because Codex 0.179 shows its model only the names of skills.
+
+## 0.3.0 - 2026-12-31
 
 ### Fixed
 
-- `tools` said "installed" for a program that is found but does not answer with a version, such as the `copilot` stub of VS Code. It now shows the exit code and the message of that program.
+- `tools` said "installed" for a program that is found but does not answer with a version. It now shows the exit code and the message of that program.
 
 ### Changed
 
@@ -23,7 +30,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Removed
 
-- The start commands of 0.2.0 for agents that we have not run. We write them again from the makers' own documentation. Until then, use `--to command`.
+- `--to copilot`, `cursor`, `devin`, `mcode`, `muse`, `pi` and `zcode`, and the list of 13 more agents in `tools`. We had not run any of them. A job with one of these names now ends with exit code 2 before anything starts. Use `--to command -- <the agent's own command>`. We write them again from the makers' own documentation.
 
 ## 0.2.0 - 2026-12-31
 

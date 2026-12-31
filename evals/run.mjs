@@ -1,6 +1,6 @@
 // Does the skill start when it should, and stay out when it should not? Real runs, on your own account.
 //   node evals/run.mjs claude sonnet      node evals/run.mjs codex gpt-6-luna
-// The agent may only read, so no job is ever started. Each run ends as soon as the skill is opened.
+// Each run is stopped as soon as the agent opens the skill, so no job starts. Claude Code gets no shell here, and Codex its read-only sandbox.
 import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

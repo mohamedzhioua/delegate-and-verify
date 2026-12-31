@@ -39,3 +39,12 @@ npm test
 
 No dependencies, Node 20 or later. Every verdict has a test with a fake agent that behaves badly on purpose
 (`tests/fake-agent.mjs`). If you fix a case, add it there first and watch it fail.
+
+If you change the description in `SKILL.md`, test when the skill starts. This runs 14 short requests on your own account:
+
+```bash
+node evals/run.mjs claude sonnet
+```
+
+Our last results are in `evals/`: 14 of 14 with Claude Code, and 9 of 14 with Codex and `gpt-6-luna`. Codex 0.179 shows its model only
+the names of skills (`omit_skill_descriptions` is on), so there a description cannot help. Name the skill: `$delegate-and-verify`.
