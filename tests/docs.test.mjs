@@ -44,7 +44,7 @@ describe('documents', { concurrency: 4 }, () => {
 
   it('README names every agent, and says for each if we have run it', () => {
     const readme = read('README.md');
-    for (const a of Object.values(adapters)) assert.ok(readme.includes(`| ${a.name} | \`--to ${a.id}\` | **Yes**`), a.name);
+    for (const a of Object.values(adapters)) assert.ok(readme.includes(`| ${a.name} | \`--to ${a.id}\` | ${/^not run/.test(a.tested) ? 'No' : '**Yes**'}`), a.name);
   });
 
   it('every local link leads somewhere', () => {
