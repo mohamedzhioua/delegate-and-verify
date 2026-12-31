@@ -2,11 +2,11 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
-## 0.2.1 - 2026-12-31
+## 0.3.0 - 2026-12-31
 
 ### Fixed
 
-- `tools` said "installed" for a program that is found but does not answer with a version, such as the `copilot` stub of VS Code. It now shows the exit code and the message of that program.
+- `tools` said "installed" for a program that is found but does not answer with a version. It now shows the exit code and the message of that program.
 
 ### Changed
 
@@ -15,7 +15,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Removed
 
-- The start commands of 0.2.0 for agents that we have not run. We write them again from the makers' own documentation. Until then, use `--to command`.
+- `--to copilot`, `cursor`, `devin`, `mcode`, `muse`, `pi` and `zcode`, and the list of 13 more agents in `tools`. We had not run any of them. A job with one of these names now ends with exit code 2 before anything starts. Use `--to command -- <the agent's own command>`. We write them again from the makers' own documentation.
 
 ## 0.2.0 - 2026-12-31
 

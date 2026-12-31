@@ -1,6 +1,6 @@
 {
   "name": "delegate-and-verify",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Your coding agent says \"Done, all tests pass.\" This tool checks what it really did.",
   "type": "module",
   "bin": { "delegate-and-verify": "skills/delegate-and-verify/scripts/cli.mjs" },
