@@ -51,7 +51,7 @@ Proves: what changed, that it is inside --allow, that your checks exit 0. Does n
 
 This is the output of a [real run](docs/example-codex-run.json) with codex-cli 0.179.0 and `gpt-6-luna` at low effort, on Windows 11. It took about five minutes.
 
-You need Node 20 or later, Git 2.31 or later, and the agent you name, installed and signed in. The npm package is not published yet, so `npx` takes the tool from GitHub, and each start takes some seconds longer.
+You need Node 20 or later, Git 2.31 or later, and the agent you name, installed and signed in. The npm package is not published yet, so `npx` takes the tool from GitHub. That can take up to a minute before the first line appears.
 
 ## Reading the output
 
@@ -88,7 +88,13 @@ The [web page](https://mohamedzhioua.github.io/delegate-and-verify/) shows five 
 npx skills add mohamedzhioua/delegate-and-verify
 ```
 
-It adds one skill, [`delegate-and-verify`](skills/delegate-and-verify/SKILL.md). It writes the task, starts the other agent, reads the verdict and reviews the patch. Say it in your own words.
+Or as a plugin, in Claude Code 2.1.275 or later:
+
+```text
+/plugin install delegate-and-verify --marketplace mohamedzhioua/delegate-and-verify
+```
+
+Use one of the two, not both, or the skill loads twice. It adds one skill, [`delegate-and-verify`](skills/delegate-and-verify/SKILL.md). It writes the task, starts the other agent, reads the verdict and reviews the patch. Say it in your own words.
 
 In Claude Code:
 
