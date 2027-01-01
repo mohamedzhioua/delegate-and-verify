@@ -161,7 +161,8 @@ export async function runJob(options) {
   const repo = await openRepo(cwd);
   const allow = readOnly ? [] : allowInput?.length ? allowInput.map(toPattern) : null;
   checkOutside(out, repo.top);
-  if (reviews && out && isInside(out, reviews)) throw new UsageError('--out must not be inside the folder of the job that is reviewed.');
+  for (const other of [reviews, earlier?.folder]) if (other && out && isInside(out, other)) throw new UsageError('--out must not be inside the folder of the job that is reviewed or continued.');
+  if (earlier && isInside(earlier.folder, repo.top)) throw new UsageError(`${earlier.folder} is inside the repo, and a note has to be written there. Move that folder out of the repo first.`);
   const { isMine, unlock } = lock(repo.top, timeoutMs + 2 * checks.length * checkTimeoutMs + 10 * 60_000);
   let runDir;
   let keep = false;
@@ -199,9 +200,10 @@ export async function runJob(options) {
     };
     const { task } = result;
     const startedAt = Date.now();
+    let compared = false;
     const finish = () => {
-      if (!readOnly && task.notJudged.length) problem('unverified', `An earlier job changed files outside --allow, and the files from before it are not saved. So nothing shows if they were put back: ${task.notJudged.join(', ')}`);
-      task.outOfScope = readOnly ? union(earlier?.outOfScope, result.outOfScope) : result.outOfScope;
+      if (!readOnly && task.notJudged.length) problem('unverified', `An earlier job changed files outside --allow or was never compared, and the files from before it are not saved. So look at these yourself: ${task.notJudged.join(', ')}`);
+      task.outOfScope = compared && !readOnly ? result.outOfScope : union(earlier?.outOfScope, result.outOfScope);
       task.byChecks = union(task.byChecks, result.changedByChecks);
       task.checks = readOnly ? earlier?.checks ?? [] : result.checks.map(({ command, before }) => ({ command, before }));
       result.seconds = Math.round((Date.now() - startedAt) / 100) / 10;
@@ -238,7 +240,7 @@ export async function runJob(options) {
         log(`The files from before the first job could not be read: ${error.message}`);
       }
     }
-    if (earlier && !task.joined) task.notJudged = union(task.notJudged, earlier.outOfScope);
+    if (earlier && !task.joined) task.notJudged = union(task.notJudged, [...earlier.outOfScope, ...(earlier.unknown ? [`everything that changed before message ${task.jobs}`] : [])]);
     if (earlier && !earlier.onlyQuestions && !task.joined) {
       result.notes.push('This correction is judged alone, and the patch holds only this job: the files from before the first job are not saved.');
       task.text += `\n\n(The patch holds only what changed from message ${task.jobs} on.)`;
@@ -264,7 +266,9 @@ export async function runJob(options) {
     const stateBefore = await gitState(repo);
     if (!isMine()) throw new UsageError('Another job started in this repo at the same moment. Run this one again when it has ended.');
 
-    if (earlier) writeFileSync(join(earlier.folder, 'continued.json'), `${JSON.stringify({ by: runDir })}\n`);
+    if (earlier) {
+      try { writeFileSync(join(earlier.folder, 'continued.json'), `${JSON.stringify({ by: runDir })}\n`); } catch (error) { throw new UsageError(`Could not note in ${earlier.folder} that the job was continued: ${error.message}`); }
+    }
 
     // The agent.
     const reader = adapter.reader?.();
@@ -302,7 +306,10 @@ export async function runJob(options) {
     else if (!seen.done) problem('agent_failed', 'The agent ended without its final message.');
     else if (readOnly && !seen.answer.trim()) problem('agent_failed', 'The agent ended without an answer.');
     if (problems.length) result.lastLines = tail(errors.trim() ? errors : seen.answer || output);
-    if (r.startError) { task.end = before; return finish(); }
+    if (r.startError) {
+      if (r.pid === null) task.end = before; // nothing ran, so nothing changed
+      return finish();
+    }
 
     // What really changed. The Git state comes first: a changed setting could make the next Git command start a program.
     const stateAfter = await gitState(repo);
@@ -318,7 +325,9 @@ export async function runJob(options) {
       Object.assign(result, await compare(repo, runDir, whole ? task.start : before, after, allow));
       if (whole) result.changedNow = (await changedFiles(repo, runDir, before, after)).map((f) => f.path);
       const changed = result.files.map((f) => f.path);
-      Object.assign(task, { end: after, files: readOnly ? union(earlier?.files, changed) : changed });
+      compared = true;
+      const stillUnknown = readOnly && earlier?.unknown; // a question does not show what the job before it changed
+      Object.assign(task, { end: stillUnknown ? null : after, files: readOnly ? union(earlier?.files, changed) : changed });
       if (whole) {
         task.mixed = task.mixed.filter((path) => changed.includes(path));
         for (const key of ['others', 'byChecks']) task[key] = task[key].filter((path) => !changed.includes(path));

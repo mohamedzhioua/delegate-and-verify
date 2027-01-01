@@ -1,6 +1,6 @@
 // A correction is judged together with the job that it corrects.
 import assert from 'node:assert/strict';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { readEarlier, readReview } from '../skills/delegate-and-verify/scripts/review.mjs';
@@ -80,6 +80,10 @@ describe('a correction', { concurrency: 4 }, () => {
     assert.deepEqual([two.result.readOnly, two.result.scope, two.result.outOfScope], [false, ['src'], ['notes.md']]);
     assert.equal(two.result.checks[0].before.exitCode, 1); // from before the first job
     assert.match(two.stderr, /Taken over from .*: --allow src --check node check\.cjs/);
+    const asked = await run(dir, ['--to', 'claude', '--read-only', 'Why?'], agent(false));
+    const again = await next(dir, asked, false);
+    assert.equal(again.result.readOnly, true);
+    assert.match(again.stderr, /Taken over from .*--read-only \(give --allow or --check/);
     assert.match(two.stdout, /since before the first job[\s\S]*notes\.md {3}<- outside[\s\S]*This job changed: src\/b\.txt[\s\S]*"before" is before the first job/);
   });
 });
@@ -224,6 +228,33 @@ describe('the start of a task', { concurrency: 4 }, () => {
     const two = await more(dir, one, ['write', 'src/b.txt', 'b\n'], src);
     assert.deepEqual(two.outOfScope, ['mine.txt']);
     assert.match(two.notes.join(), /cannot be told apart/);
+  });
+
+  it('does not forget known damage over a job that was never compared', async () => {
+    const lose = (r) => rmSync(join(r.runDir, 'objects'), { recursive: true });
+    const dir = makeRepo();
+    writeFileSync(join(dir, 'mine.txt'), 'only saved in the run folder\n');
+    const one = await work(dir, ['write', 'mine.txt', 'x'], src);
+    const two = await more(dir, one, [], { ...src, adapter: { ...fakeAgent(), ...SESSION, program: process.execPath, args: () => ['-e', '0'], reader: undefined } }); // changes nothing
+    assert.deepEqual(two.task.outOfScope, ['mine.txt']);
+    const setting = await more(dir, { ...two, paths: two.paths }, ['config'], src);
+    assert.equal(setting.verdict, 'git_state_changed');
+    assert.deepEqual(setting.task.outOfScope, ['mine.txt']);
+    const question = await more(dir, setting, ['nothing'], { readOnly: true });
+    assert.equal(question.task.end, null); // still not known
+    lose(question);
+    const last = await more(dir, question, ['write', 'src/b.txt', 'b\n'], { ...src, checks: ['node -e 0'] });
+    assert.equal(last.verdict, 'unverified');
+    assert.match(last.problems[0].message, /mine\.txt, everything that changed before message 5$/);
+  });
+
+  it('refuses a run folder inside the repo, and --out inside the older one', async () => {
+    const dir = makeRepo();
+    const one = await work(dir, ['fix'], { ...src });
+    await refused(more(dir, one, ['nothing'], { ...src, out: join(one.runDir, 'next') }), /inside the folder of the job/);
+    cpSync(one.runDir, join(dir, 'run'), { recursive: true });
+    await refused(more(dir, { ...one, runDir: join(dir, 'run') }, ['nothing'], src), /is inside the repo/);
+    assert.ok(!existsSync(join(dir, 'run/continued.json')));
   });
 
   it('is not proven when a question changed a file', async () => {

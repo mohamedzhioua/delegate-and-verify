@@ -142,7 +142,7 @@ Two Git tree snapshots, one before and one after, compared with `git diff`.
 
 A folder outside the repo: `brief.md`, `events.jsonl`, `stderr.txt`, `report.md` (the agent's own words), `patch.diff`,
 one log per check, and `result.json` (schema `delegate-and-verify/1`), written last and in one step. For a job that can be continued also
-`objects/`, see [A correction](#a-correction).
+`objects/`, and after a correction `continued.json`, which names the newer run folder. See [A correction](#a-correction).
 The tool never commits. You, or your agent, review the patch and commit.
 
 ## Shape of the code

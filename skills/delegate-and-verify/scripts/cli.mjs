@@ -39,7 +39,8 @@ ${notRunNames()}
   --check <command>      a command that must exit 0 after the job; repeat for more
   --read-only            ask a question; any changed file is a problem (refused when we know no start that refuses edits)
   --continue <run folder>  go on in the session of an earlier job (Codex and Claude Code), for a correction; the verdict covers the whole task,
-                         and --allow, --check, --model and --effort are taken over unless given again
+                         and --allow, --check, --model and --effort are taken over unless given again (--read-only too, while there
+                         were only questions)
   --review <run folder>  let the agent named with --to review an earlier job: it gets the task and the patch, not the report,
                          and may not change a file; without a task text, --brief, --allow, --check and --continue
   --cd <folder>          work in this folder (default: here)
@@ -99,6 +100,7 @@ function readSession(folder, v, cwd) {
   const known = { model: old.agent.model, effort: old.agent.effort, ...(readOnly ? {} : { allow: earlier.scope, check: earlier.checks.map((c) => c.command) }) };
   const taken = Object.entries(known).filter(([name, value]) => v[name] === undefined && value?.length);
   const words = taken.flatMap(([name, value]) => [value].flat().map((one) => `--${name} ${one}`));
+  if (readOnly && !v['read-only']) words.push('--read-only (give --allow or --check for a job that may change files)');
   return { to: id, session, earlier, readOnly, ...v, ...Object.fromEntries(taken), takenOver: words.length ? `Taken over from ${folder}: ${words.join(' ')}` : null };
 }
 

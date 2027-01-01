@@ -1,4 +1,4 @@
-// What a later job reads from the run folder of an earlier one. Nothing is written there.
+// What a later job reads from the run folder of an earlier one.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { realPath } from './run.mjs';
@@ -30,7 +30,7 @@ export function readEarlier(old, folder) {
   }
   return {
     folder, onlyQuestions: task.onlyQuestions === true, text: typeof task.text === 'string' ? task.text : null, jobs: Number.isInteger(task.jobs) ? task.jobs : 1,
-    start: tree(task.start), end, files: texts(task.files), mixed: texts(task.mixed), others: texts(task.others), byChecks: texts(task.byChecks), git: texts(task.git),
+    start: tree(task.start), end, unknown: Boolean(old.task) && !end, files: texts(task.files), mixed: texts(task.mixed), others: texts(task.others), byChecks: texts(task.byChecks), git: texts(task.git),
     outOfScope: texts(task.outOfScope), notJudged: texts(task.notJudged), newIgnored: texts(old.newIgnored),
     scope: Array.isArray(task.scope) ? texts(task.scope) : null, checks: Array.isArray(task.checks) ? task.checks.filter((c) => typeof c?.command === 'string') : [],
   };

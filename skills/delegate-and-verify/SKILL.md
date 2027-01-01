@@ -12,7 +12,7 @@ compatibility: Needs Node 20 or later, Git 2.31 or later, and the other agent in
 # Delegate and verify
 
 Another agent does the work. The tool in this folder starts it, compares the files before and after, runs the checks and prints one
-verdict. You write the task, read the proof and decide. Never judge the job by what the agent says it did.
+verdict. Never judge the job by what the agent says it did.
 
 `<skill>` below is the folder you read this file from, for example `.agents/skills/delegate-and-verify` or `.claude/skills/delegate-and-verify`, in
 the repo or in the home folder.
@@ -40,8 +40,8 @@ it reads to its own service, and wait for their yes.
 node "<skill>/scripts/cli.mjs" run --to codex --brief <task file> --allow "src/billing/**" --allow "tests/billing/**" --check "npm test"
 ```
 
-- `--to`: `codex` or `claude`. `tools` lists more names, such as `copilot` or `opencode`, with what is installed and the risk of each. We have not run
-  those: tell the user the risk and ask before you start one. `command` is for any other agent, with its own command after `--`: read that agent's help
+- `--to`: `codex` or `claude`. `tools` lists more names, such as `copilot`, with the risk of each. We have not run those: tell
+  the user the risk and ask before you start one. `command` is for any other agent, with its own command after `--`: read that agent's help
   for the option that lets it edit without asking, and ask the user before you use it.
 - `--allow`: every file, folder or pattern it may change. Include the test files if it should write tests.
 - `--check`: a command that must exit 0. Give at least one, or the job can only end as `unverified`.
@@ -70,7 +70,7 @@ says that another user owns the folder.
 | Verdict | What to do |
 |---|---|
 | `checks_passed` | Go to step 4. It does not mean the change is correct, and less so when every check passed before the job too. |
-| `unverified` | Nothing shows that it works. Run a check yourself, then step 4. |
+| `unverified` | Nothing shows that it works. Do what the line below the verdict says, or run a check yourself, then step 4. |
 | `checks_failed` | Read the check log in the run folder, then step 5. |
 | `out_of_scope` | Files outside `--allow` changed, so the checks did not run. Look at each one. Not needed: a correction puts it back. Needed: ask the user, then give the longer `--allow` list in the correction. |
 | `git_state_changed` | It staged, committed, switched branch, or changed Git settings or hooks. Tell the user. |
@@ -81,8 +81,8 @@ says that another user owns the folder.
 
 ## 4. Review the change
 
-Read all of `patch.diff` in the run folder. It does not hold the work that was already there.
-New ignored files, and files changed while the checks ran, are not in it: the output lists them.
+Read all of `patch.diff` in the run folder. It does not hold the work that was already there, and after "judged alone" not the
+earlier jobs: read their patches too. New ignored files, and files changed while the checks ran, are not in it: the output lists them.
 
 1. Start with "Look at these first": changed tests and check settings can make a check pass for the wrong reason.
 2. Compare it with the task: is anything missing, and is anything there that nobody asked for?
