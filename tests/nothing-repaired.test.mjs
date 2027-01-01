@@ -1,6 +1,6 @@
 // A failing check can turn green without a repair: a weaker test, another test script, a hidden exit code. The tool says what it can see of that.
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { commandAdapter } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
@@ -81,6 +81,32 @@ describe('a check that turns green without a repair', { concurrency: 4 }, () => 
   });
 });
 
+// The test stays as it is, and what it loads becomes weaker. loveinterium228 on Reddit described it.
+describe('a weaker helper of the tests', { concurrency: 2 }, () => {
+  const same = (limit) => `module.exports = (a, b) => { if (Math.abs(a - b) > ${limit}) throw new Error(a + ' is not ' + b); };\n`;
+  const weaken = (helper) => {
+    const dir = project();
+    put(dir, { [helper]: same(0), 'test/add.test.cjs': `require('../${helper}')(require('../src/add.cjs')(1, 2), 3);\nconsole.log('1 passing');\n` });
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'helper');
+    return job(dir, ['write', helper, same(9), 'src/add.cjs', `// repaired\n${readFileSync(join(dir, 'src/add.cjs'), 'utf8')}`], { checks: ['npm test'], testTests: true });
+  };
+
+  it('in a folder for tests: the old helper on the new code fails', async () => {
+    const r = await weaken('src/testing/same.cjs');
+    assert.equal(r.verdict, 'checks_passed');
+    assert.deepEqual(r.testTheTests.oldTests.checks.map((c) => c.outcome), ['fails'], render(r));
+    assert.match(render(r), /\n {2}src\/testing\/same\.cjs: existing test changed, 1 old line\(s\) are gone: a green check may mean less\n/);
+  });
+
+  it('with any other name: it is named as the part that the check needs', async () => {
+    const r = await weaken('lib/compare.cjs');
+    assert.equal(r.verdict, 'checks_passed');
+    assert.deepEqual(r.testTheTests.parts.needed, [{ path: 'lib/compare.cjs', place: '@@ -1 +1 @@' }], render(r));
+    assert.match(render(r), /A check failed before the job and passes now\. Are these the repair, or something that only tests use\?\n {6}lib\/compare\.cjs, @@ -1 \+1 @@\n/);
+  });
+});
+
 describe('the rules', () => {
   const check = (before, after) => ({ command: 'npm test', before, after });
   it('failed tests behind exit code 0 are said once, and not when it was so before or the number is unknown', () => {
@@ -102,9 +128,11 @@ describe('the rules', () => {
 
   it('knows more names of tests and settings, and leaves ordinary files alone', () => {
     const why = (path, change = 'modified') => lookAtFirst([{ path, change }])[0]?.why ?? null;
-    for (const path of ['test.js', 'src/test.mjs', 'tests.rs', 'test.py', 'scripts/test.sh', 'scripts/test-cart.mjs', 'src/cart-test.tsx']) assert.match(why(path), /^existing test changed/, path);
+    for (const path of ['test.js', 'src/test.mjs', 'tests.rs', 'test.py', 'scripts/test.sh', 'scripts/test-cart.mjs', 'src/cart-test.tsx',
+      'src/testing/render.tsx', 'mocks/server.js', 'src/mock/user.json', 'src/test-utils/index.ts', 'src/testUtils.ts', 'src/test_helpers.py', 'src/setupTests.ts', 'src/test-setup.ts', 'lib/spec_helper.rb', 'rails_helper.rb']) assert.match(why(path), /^existing test changed/, path);
     for (const path of ['pytest.ini', 'phpunit.xml', 'phpunit.xml.dist', '.mocharc.json', '.mocharc.cjs', '.rspec', 'noxfile.py', 'cypress.config.ts', 'vite.config.js', 'composer.json', 'deno.json', 'Rakefile', 'Taskfile.yml', 'karma.conf.js', 'bunfig.toml', 'mypy.ini', 'ruff.toml', '.ruff.toml', 'biome.json', 'jest.config.js', 'packages/a/package.json', '.github/workflows/test.yml', 'tools/my-eslint-rules.js']) assert.equal(why(path), 'check settings may have changed', path);
-    for (const path of ['cmd/test.go', 'app.config.ts', 'go.mod', 'package-lock.json', 'pnpm-lock.yaml', 'requirements.txt', 'pom.xml', 'src/contest.js', 'src/latest.ts', 'docs/test.md', 'src/protest-list.js', 'src/testing.js', 'src/composer.js']) assert.equal(why(path), null, path);
+    for (const path of ['cmd/test.go', 'app.config.ts', 'go.mod', 'package-lock.json', 'pnpm-lock.yaml', 'requirements.txt', 'pom.xml', 'src/contest.js', 'src/latest.ts', 'docs/test.md', 'src/protest-list.js', 'src/testing.js', 'src/composer.js',
+      'docs/testing/start.md', 'src/latest-utils.js', 'src/mockup/a.js', 'src/hammock.js', 'src/contest-helper.js', 'src/helpers/format.js', 'fixtures/a.json']) assert.equal(why(path), null, path);
   });
 
   it('a file that the check starts, by its change', () => {

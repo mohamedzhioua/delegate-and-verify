@@ -142,7 +142,7 @@ const WHY_NOT = {
   interrupted: () => 'It was interrupted.',
 };
 
-function renderTestTheTests({ testTheTests: t, task }) {
+function renderTestTheTests({ testTheTests: t, task, checks }) {
   const before = task.joined ? 'the first job' : 'the job';
   const left = t.left ? [`  The copy could not be deleted: ${t.left}`] : [];
   if (t.reason) return [`The tests were not tested: ${t.reason}.`, ...left];
@@ -174,7 +174,11 @@ function renderTestTheTests({ testTheTests: t, task }) {
   if (p.reason) out.push(`  Parts of the change, taken back one at a time: not tried, because ${p.reason}.`);
   else {
     out.push(`  Parts of the change, taken back one at a time: ${p.tried} of ${p.total} tried${p.tried < p.total ? ' (at most 10, and no new one after 15 minutes)' : ''}${p.stopped ? `. It ended early: ${p.stopped}` : ''}`);
-    if (p.noticed) out.push(`    Without ${p.noticed} of them a check fails. That shows that they are used, not that they are tested well: code that no longer compiles fails too.`);
+    if (p.noticed) {
+      out.push(`    Without ${p.noticed} of them a check fails. That shows that they are used, not that they are tested well: code that no longer compiles fails too.`);
+      if (checks.some((c) => c.state === 'failed before, passes now')) out.push(`    A check failed before ${before} and passes now. Are these the repair, or something that only tests use?`);
+      out.push(...p.needed.map((n) => `      ${n.path}, ${n.place}`));
+    }
     if (p.unnoticed.length) {
       out.push(`    Without ${p.unnoticed.length} of them EVERY CHECK STILL PASSES:`);
       for (const u of p.unnoticed) out.push(`      ${u.path}, ${u.place}`, ...quote(u.lines, 6, '        '));

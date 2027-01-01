@@ -59,6 +59,8 @@ const TEST_PATHS = [
   /(^|\/)tests?\.([cm]?[jt]sx?|py|rb|php|sh|bash|ps1|lua|exs?|pl|jl|r|dart|swift|rs|c|cc|cpp|java|kt|cs)$|(^|\/)(test-[^/]+|[^/]+-test)\.[cm]?[jt]sx?$/i, // test.js, test-cart.mjs, cart-test.ts
   /(^|\/)(tests?|__tests__|specs?|__snapshots__|e2e|cypress)\/|\.(test|spec|e2e|cy)\.[^/]+$|(^|\/)(test_[^/]+|tests|conftest)\.py$|_(test|spec)\.[^/.]+$/i,
   TEST_DATA,
+  // What only tests load: src/testing/render.tsx, mocks/server.js, testUtils.ts, spec_helper.rb. Not a text, such as docs/testing/start.md.
+  /(^|\/)(testing|mocks?|test[-_]?(utils?|helpers?|support|kit|lib))\/(?!.*\.(md|mdx|rst|adoc)$)|(^|\/)(test[-_]?(utils?|helpers?|setup|support)|setup[-_]?tests?|(spec|rails)_helper)\.[^/.]+$/i,
   /(^|\/)[^/]*Tests?\/|Tests?\.(cs|fs|vb|java|kt|scala|swift|php)$|Spec\.(kt|scala)$/, // MyApp.Tests/, UserTests.cs, UserTest.java
 ];
 const isTest = (path) => TEST_PATHS.some((pattern) => pattern.test(path));

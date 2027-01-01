@@ -98,7 +98,8 @@ Two Git tree snapshots, one before and one after, compared with `git diff`.
 the verdict nor the exit code. Most of it came from users on Reddit.
 
 - **New tests on the old code:** the tree from before the task, with the new, changed and deleted test files from after the job.
-- **Old tests on the new code:** the tree from after the job, with every changed or deleted test file as before the task.
+- **Old tests on the new code:** the tree from after the job, with every changed or deleted test file as before the task. What only tests load counts as a
+  test by its folder or name. A helper with any other name is not put back here, but the next question names it as a part that the check needs.
 - **Parts of the change:** the tree from after the job without one block of the patch, or without one new file. At most 10, one of each file first, and no
   new one after 15 minutes. We do not flip operators or numbers: without a parser for each language, a flip in a comment or a string gives a false alarm,
   and many others only fail to compile. A part that is taken back is always code that the job really wrote.

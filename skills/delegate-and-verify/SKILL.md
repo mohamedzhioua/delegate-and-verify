@@ -109,7 +109,9 @@ What the lines in capitals mean:
 - `PASSES THERE TOO`: no new test shows the change. After a bug fix or new behaviour, ask for one that fails on the old code (step 5). After a refactor
   this is right, so ask for nothing.
 - `FAILS THERE` under "Old tests on the new code": the check is green only because an old test was changed. Unless the task asked for other behaviour, the
-  test was weakened.
+  test, or a helper that it loads, was weakened.
+- "Are these the repair, or something that only tests use?": read the listed parts. If only a helper, fixture or mock of the tests is there, and no code of
+  the product, nothing was repaired.
 - `EVERY CHECK STILL PASSES` without a part: your checks did not notice that part. Read it. If it changes what the code does, ask for a test of it. If it
   is a comment, a text, a rename or a cleanup, leave it.
 - `TESTS LOST` or `FEWER TESTS`: find the lost ones. A renamed test is listed as gone and as new.

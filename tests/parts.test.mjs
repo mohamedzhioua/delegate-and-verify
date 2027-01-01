@@ -60,6 +60,8 @@ describe('the parts of the change', { concurrency: 3 }, () => {
     const r = await tryIt(dir, ['src/many.cjs', long([5, 'exports.f5 = () => 50;'], [40, 'exports.f40 = () => 41;']), 'tests/new.test.cjs', "if (require('../src/many.cjs').f5() !== 50) throw new Error('f5');\n"]);
     const { parts } = r.testTheTests;
     assert.deepEqual([parts.total, parts.tried, parts.noticed], [2, 2, 1], render(r));
+    assert.deepEqual(parts.needed, [{ path: 'src/many.cjs', place: '@@ -3,7 +3,7 @@' }]);
+    assert.match(render(r), /code that no longer compiles fails too\.\n {6}src\/many\.cjs, @@ -3,7 \+3,7 @@\n/); // no question: nothing was red before
     assert.deepEqual(parts.unnoticed, [{ path: 'src/many.cjs', place: '@@ -38,7 +38,7 @@', lines: ['-exports.f40 = () => 40;', '+exports.f40 = () => 41;'] }]);
     assert.match(render(r), /Without 1 of them EVERY CHECK STILL PASSES:\n {6}src\/many\.cjs, @@ -38,7 \+38,7 @@\n {8}\| -exports\.f40 = \(\) => 40;\n {8}\| \+exports\.f40 = \(\) => 41;/);
     assert.equal(r.verdict, 'checks_passed');

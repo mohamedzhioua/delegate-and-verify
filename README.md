@@ -45,6 +45,7 @@ Last lines from the agent
 | it changed only tests or settings, and no code | `ONLY TESTS OR SETTINGS CHANGED` |
 | it hid a failing test, as in `npm test \|\| exit 0` | `FAILED TESTS, EXIT CODE 0` |
 | it made a test easier | the old line that is gone, under ["Look at these first"](#reading-the-output) |
+| it made a helper of the tests easier, not the test | ["FAILS THERE"](#are-the-tests-any-good), or the helper as the part that turned the check green, with `--test-the-tests` |
 | its new test would pass without the fix too | ["PASSES THERE TOO"](#are-the-tests-any-good), with `--test-the-tests` |
 | it skipped or deleted a test | fewer tests than before, or [the names](#which-tests-are-lost) with `--test-report` |
 | it changed `.env` or another single file that Git ignores | the name of the file |
@@ -163,8 +164,8 @@ Testing the tests: the same checks in a copy of the project. This never changes 
 ```
 
 - **New tests on the old code.** They should fail there. If they do, you see the last lines: is it the assertion of a new test, or only an import that did not exist yet?
-- **Old tests on the new code.** They should pass. `FAILS THERE` means that the change is green only because an old test was changed too.
-- **Parts of the change.** The tool takes back one part at a time, at most 10, and your checks should turn red. It works in every language, because it only uses the parts of the patch. A part that no check notices can also be a comment or a rename, so look at it before you judge.
+- **Old tests on the new code.** They should pass. `FAILS THERE` means that the change is green only because an old test was changed too. Helpers, mocks and snapshots of tests count as tests, if their folder or name says so, such as `test/helpers/`, `src/testing/`, `mocks/` or `testUtils.ts`.
+- **Parts of the change.** The tool takes back one part at a time, at most 10, and your checks should turn red. It works in every language, because it only uses the parts of the patch. The parts that a check needs are listed too: if that is a file that only tests load, and not the repair, a helper was made weaker. A part that no check notices can also be a comment or a rename, so look at it before you judge.
 
 No answer changes the verdict. Each one is checked with a second run, and when the copy lacks something or the check does not read it, the tool says so and makes no claim. In a refactor, no new test has to fail on the old code.
 

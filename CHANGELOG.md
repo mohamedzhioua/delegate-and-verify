@@ -2,6 +2,17 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## 0.7.1 - 2027-01-02
+
+An agent can leave the test alone and weaken a helper, a fixture or a mock that the test loads. loveinterium228 on Reddit described it. In `test/helpers/` it was noticed already, in `src/testing/` or `mocks/` it was not (#19).
+
+### Changed
+
+- More names count as tests: the folders `testing`, `mock`, `mocks` and `test-utils`, and files such as `testUtils.ts`, `setupTests.ts` and `spec_helper.rb`. So "Look at these first" lists them, and `--test-the-tests` tries the old helper on the new code.
+- `--test-the-tests` names the parts of the change that a check needs, not only their number. When a check failed before and passes now, it asks if these are the repair. That shows a weakened helper with any name. In `result.json` they are under `testTheTests.parts.needed`.
+
+None of this changes a verdict.
+
 ## 0.7.0 - 2027-01-01
 
 An agent can turn a failing check green without repairing anything. samschotvanger on Reddit listed the ways, we ran each one against 0.6.0, and some were too quiet (#17). When `--allow` holds the code and not the tests, every one that we ran is `out_of_scope` already. This is for the other jobs.

@@ -77,7 +77,7 @@ export async function testTheTests({ repo, runDir, place, start, after, checks, 
     },
     async parts() {
       const { parts, others } = await partsOf(repo, runDir, start, after, ordinary);
-      const no = (reason) => ({ reason, total: parts.length, tried: 0, noticed: 0, unnoticed: [], others });
+      const no = (reason) => ({ reason, total: parts.length, tried: 0, noticed: 0, needed: [], unnoticed: [], others });
       if (!parts.length) return no('no changed file can be taken back in parts');
       const green = await whole();
       if (green?.checks.some((r) => r.exitCode !== 0)) return no('in the copy, a check fails with the whole change too');
@@ -98,7 +98,7 @@ export async function testTheTests({ repo, runDir, place, start, after, checks, 
         }
         if (!tried) break;
         state.tried++;
-        if (tried.checks.some((r) => r.exitCode !== 0)) state.noticed++;
+        if (tried.checks.some((r) => r.exitCode !== 0)) { state.noticed++; state.needed.push({ path: part.path, place: part.place }); }
         else state.unnoticed.push({ path: part.path, place: part.place, lines: part.lines });
       }
       if (signal?.aborted && !state.tried) state.reason = 'it was interrupted';
@@ -107,7 +107,7 @@ export async function testTheTests({ repo, runDir, place, start, after, checks, 
   };
   try {
     for (const [name, ask] of Object.entries(questions)) {
-      try { result[name] = await ask(); } catch (error) { result[name] = { reason: signal?.aborted ? 'it was interrupted' : `the copy did not work: ${error.message}`, outcome: 'not_tested', files: [], checks: [], newTests: [], failing: [], total: 0, tried: 0, noticed: 0, unnoticed: [], others: [] }; }
+      try { result[name] = await ask(); } catch (error) { result[name] = { reason: signal?.aborted ? 'it was interrupted' : `the copy did not work: ${error.message}`, outcome: 'not_tested', files: [], checks: [], newTests: [], failing: [], total: 0, tried: 0, noticed: 0, needed: [], unnoticed: [], others: [] }; }
     }
   } finally {
     result.left = await copy.remove();
