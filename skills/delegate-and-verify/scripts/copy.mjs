@@ -9,17 +9,19 @@ export const COPY_LIMIT_MS = 5 * 60_000;
 const KEEP_FREE = 1024 ** 3; // bytes on the drive of the copy
 const PACKAGES = /(^|\/)(node_modules|\.venv|venv|vendor)\/$/; // installed packages: Git ignores them, and most tests need them
 // Text files of Python that hold the path of the project: an install in place (`pip install -e`, `uv sync`), and the programs of a virtual environment.
-// On Windows those programs are .exe files. They stay as they are and lead to the real project, which the run without the changed files then shows.
+// On Windows those programs are .exe files. They stay as they are and lead to the real project: `copyPackages` names them.
 const LEADS_TO_PROJECT = /\.pth$|(^|[\\/])__editable__[^\\/]*\.py$|(^|[\\/])\.?venv[\\/](bin|Scripts)[\\/][^\\/]+$/;
 
-// The path of the repo becomes the path of the copy, in each way that such a file may write it.
+// The path of the repo becomes the path of the copy, in each way that such a file may write it. True for a program, which still leads to the repo.
 async function leadToCopy(file, top, copy) {
   const bytes = await readFile(file);
-  if (bytes.includes(0)) return; // a program
+  const letters = (buffer) => buffer.toString('latin1').toLowerCase();
+  if (bytes.includes(0)) return letters(bytes).includes(letters(Buffer.from(resolve(top))));
   const old = bytes.toString('utf8');
   let text = old;
   for (const write of [(path) => path, (path) => path.replaceAll('\\', '\\\\'), (path) => path.replaceAll('\\', '/')]) text = text.replaceAll(write(resolve(top)), () => write(copy));
   if (text !== old) await writeFile(file, text);
+  return false;
 }
 
 export function isInside(folder, path) {
@@ -34,6 +36,7 @@ export const packagesOf = async (repo) => (await ignoredFiles(repo)).filter((pat
 export async function copyPackages(top, copy, folders, { signal, limitMs }) {
   const end = Date.now() + limitMs;
   const queue = [...folders];
+  const leadBack = [];
   const copyFolder = async (path) => {
     if (signal?.aborted) throw new Error('it was interrupted');
     if (Date.now() > end) throw new Error(`copying ${folders.join(', ')} took more than ${Math.round(limitMs / 1000)} s`);
@@ -52,7 +55,7 @@ export async function copyPackages(top, copy, folders, { signal, limitMs }) {
         else await symlink(isInside(top, target) ? join(copy, relative(top, target)) : target, to, 'junction');
       } else if (item.isFile()) {
         await copyFile(from, to, constants.COPYFILE_FICLONE);
-        if (LEADS_TO_PROJECT.test(join(path, item.name))) await leadToCopy(to, top, copy);
+        if (LEADS_TO_PROJECT.test(join(path, item.name)) && await leadToCopy(to, top, copy)) leadBack.push(join(path, item.name));
       }
     }
   };
@@ -66,6 +69,7 @@ export async function copyPackages(top, copy, folders, { signal, limitMs }) {
     }
   }));
   if (failure) throw failure; // only now, when nobody writes to the copy any more
+  return leadBack;
 }
 
 // On Windows a program can hold a folder for a moment after it has ended.

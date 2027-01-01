@@ -139,6 +139,8 @@ taken from `--allow`, which names files that may change.
 - The files are a snapshot, so uncommitted and new files are there too. Staged files are there, but not staged.
 - Ignored files stay behind, and the report names them. Copying `.env` without being asked would leave secrets in the temporary folder.
 - Refused: submodules, and files with a Git filter such as LFS. In the copy they would be different files.
+- Refused too: on Windows, a check that starts a program of a virtual environment, such as `.venv\Scripts\pytest.exe`. It holds the path of the user's folder
+  and would test the files there, so it could be green for the wrong reason. `python -m pytest` stays in the copy.
 - The tool never applies the change itself. It prints the command and tries `git apply --check`.
 - The copy stays, because `--continue` and `--review` need it. Git objects that the user's repo throws away later (`git gc` after a rewritten history) are
   then missing there too.

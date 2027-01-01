@@ -209,7 +209,7 @@ export async function runJob(options) {
   if (worktree === true) {
     runDir = makeRunDir(out);
     const place = relative(realPath(repo.top), realPath(cwd));
-    const made = await makeWorktree({ repo, runDir, bring, signal, log, limitMs: copyLimitMs });
+    const made = await makeWorktree({ repo, runDir, bring, checks, signal, log, limitMs: copyLimitMs });
     copy = { ...made, from: cwd, top: repo.top };
     cwd = join(made.folder, place);
     mkdirSync(cwd, { recursive: true });

@@ -6,9 +6,9 @@ import { delimiter, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { commandAdapter } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
 import { render } from '../skills/delegate-and-verify/scripts/cli.mjs';
-import { leadEnv } from '../skills/delegate-and-verify/scripts/worktree.mjs';
+import { leadEnv, refuseLeadBack } from '../skills/delegate-and-verify/scripts/worktree.mjs';
 import { CHECK, fake, folder, git, job, makeRepo, patch, paths, refused, run } from './helpers.mjs';
-import { FIX, GOOD, WEAK, outcomes, project, sum, tryIt } from './trial-project.mjs';
+import { FIX, GOOD, WEAK, outcomes, project, put, sum, tryIt } from './trial-project.mjs';
 
 const all = (dir) => Object.fromEntries(readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath ?? f.path, f.name)).sort().map((file) => [file.slice(dir.length), readFileSync(file).toString('base64')]));
 const own = { worktree: true };
@@ -156,6 +156,18 @@ describe('--worktree', { concurrency: 3 }, () => {
     assert.deepEqual(outcomes(good), ['fails']);
     const weak = await tryIt(dir, [...FIX, ...viaPackage(WEAK)], { ...own, out: join(base, 'link/weak') });
     assert.deepEqual(outcomes(weak), ['passes']);
+  });
+
+  it('refuses a check whose program would test the folder of the user', async () => {
+    const dir = project({ '.gitignore': '.venv/\n' });
+    put(dir, { '.venv/Scripts/pytest.exe': `MZ\0\0#!${dir.toLowerCase()}\\.venv\\Scripts\\python.exe`, '.venv/Scripts/other.exe': 'MZ\0\0#!C:\\Python\\python.exe' });
+    await refused(() => coded(dir, EDIT, { checks: ['.venv\\Scripts\\pytest.exe -q'] }), /starts \.venv.Scripts.pytest\.exe, and that program would test your folder and not the copy\. Write "python -m pytest"/);
+    const top = join(homedir(), 'x', 'repo');
+    const stops = (check, env = {}) => { try { refuseLeadBack([join('.venv', 'Scripts', 'pytest.exe')], [check], env, top); return false; } catch { return true; } };
+    const active = { VIRTUAL_ENV: join(top, '.venv') };
+    for (const check of ['.venv\\Scripts\\pytest', 'cd x && ".venv/Scripts/pytest.exe" -q', 'uv run pytest', 'uv run -q pytest -x']) assert.ok(stops(check), check);
+    for (const check of ['pytest', 'ruff check && pytest -q']) assert.ok(stops(check, active) && !stops(check), check);
+    for (const check of ['python -m pytest', '.venv\\Scripts\\python -m pytest', 'uv run python -m pytest', 'npm test -- pytest', 'pytest-watch', 'C:\\tools\\pytest.exe -q']) assert.ok(!stops(check, active), check);
   });
 
   it('paths of the environment lead to the copy', () => {

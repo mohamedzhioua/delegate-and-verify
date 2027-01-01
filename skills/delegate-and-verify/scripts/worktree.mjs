@@ -25,7 +25,21 @@ async function refuseWhatIsLost(repo) {
   }
 }
 
-export async function makeWorktree({ repo, runDir, bring = [], signal, log, limitMs }) {
+// `.venv\\Scripts\\pytest.exe` holds the path of the folder in which it was installed, so in the copy it would still test the files of the user.
+// That could be green for the wrong reason. `python -m pytest` does the same and stays in the copy.
+export function refuseLeadBack(programs, checks, env, top) {
+  const active = Boolean(env.VIRTUAL_ENV) && isInside(top, env.VIRTUAL_ENV);
+  for (const program of programs) {
+    const name = basename(program.replaceAll('\\', '/')).replace(/\.exe$/i, '');
+    const start = new RegExp(`(?:^|[&|;(])\\s*(uv\\s+run\\s+(?:-\\S+\\s+)*)?["']?([^\\s"'&|;]*[\\\\/])?${name.replace(/[^\w-]/g, '\\$&')}(?:\\.exe)?["']?(?=\\s|$)`, 'i');
+    for (const check of checks) {
+      const [, uv, path] = start.exec(check) ?? [];
+      if (uv || /venv[\\/]/i.test(path ?? '') || (active && start.test(check) && !path)) throw new UsageError(`--check "${check}" starts ${program}, and that program would test your folder and not the copy. Write "python -m ${name}" instead of "${name}", or run the job without --worktree.`);
+    }
+  }
+}
+
+export async function makeWorktree({ repo, runDir, bring = [], checks = [], signal, log, limitMs }) {
   const { top } = repo;
   await refuseWhatIsLost(repo);
   const wanted = bring.map((text) => (isAbsolute(text) ? relative(top, text) : text).replaceAll('\\', '/').replace(/^(\.\/)+|\/+$/g, ''));
@@ -61,7 +75,7 @@ export async function makeWorktree({ repo, runDir, bring = [], signal, log, limi
     const packages = await packagesOf(repo);
     const folders = [...new Set([...packages, ...wanted.filter((path) => lstatSync(join(top, path)).isDirectory())])];
     if (folders.length) log(`Copying ${folders.join(', ')}. That can take some minutes`);
-    await copyPackages(top, folder, folders, { signal, limitMs });
+    refuseLeadBack(await copyPackages(top, folder, folders, { signal, limitMs }), checks, process.env, top);
     for (const path of wanted) {
       if (folders.includes(path) || existsSync(join(folder, path))) continue;
       mkdirSync(dirname(join(folder, path)), { recursive: true });
