@@ -1,5 +1,5 @@
-// Tries --tests-on-old-code with small real projects: node evals/old-code.mjs [names, separated by commas]
-// Each project has a bug that its tests do not see. A job repairs it, once with a good new test and once with a weak one.
+// Tries --test-the-tests and --worktree with small real projects: node evals/real-projects.mjs [names, separated by commas]
+// Each project has a bug that its tests do not see. A job repairs it, once with a good new test, and once with a weak one and in its own worktree.
 // It starts no coding agent. It installs test programs from npm, PyPI and so on, in a temporary folder.
 import { execSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,7 +21,7 @@ const cs = (name, a, b, result) => `namespace Adder.Tests;\n\npublic class ${nam
 const java = (name, a, b, result) => `import static org.junit.jupiter.api.Assertions.assertEquals;\nimport org.junit.jupiter.api.Test;\n\nclass ${name}Test {\n  @Test void sum() { assertEquals(${result}, Adder.add(${a}, ${b})); }\n}\n`;
 const php = (name, a, b, result) => `<?php\nclass ${name}Test extends PHPUnit\\Framework\\TestCase {\n    public function testSum(): void { $this->assertSame(${result}, add(${a}, ${b})); }\n}\n`;
 const PYPROJECT = '[project]\nname = "adder"\nversion = "0.1.0"\nrequires-python = ">=3.10"\n\n[build-system]\nrequires = ["setuptools>=61"]\nbuild-backend = "setuptools.build_meta"\n';
-const EXPECTED = ['fails_without_change', 'passes_without_change'];
+const EXPECTED = ['fails, the change is noticed', 'passes, the change is NOT noticed'];
 
 // `code` is the file with the bug, `test(name, a, b, result)` the text of a test. `EXPECTED` is the outcome with the good and with the weak test.
 const PROJECTS = {
@@ -55,7 +55,7 @@ const PROJECTS = {
     files: { 'pyproject.toml': PYPROJECT }, test: (name, ...n) => [`tests/test_${name}.py`, py(name, ...n)],
   },
   go: {
-    needs: 'go version', check: 'go test ./...', code: ['add.go', 'package adder\n\nfunc Add(a, b int) int { return a - b }\n'],
+    needs: 'go version', check: 'go test -v ./...', code: ['add.go', 'package adder\n\nfunc Add(a, b int) int { return a - b }\n'],
     files: { 'go.mod': 'module adder\n\ngo 1.20\n' }, test: (name, ...n) => [`${name}_test.go`, go(name === 'old' ? 'Old' : 'New', ...n)],
   },
   rust: {
@@ -63,11 +63,12 @@ const PROJECTS = {
     files: { 'Cargo.toml': '[package]\nname = "adder"\nversion = "0.1.0"\nedition = "2021"\n' }, test: (name, ...n) => [`tests/${name}.rs`, rust(...n)],
   },
   dotnet: {
-    needs: 'dotnet', setup: ['dotnet new classlib -n Adder', 'dotnet new xunit -n Adder.Tests', 'dotnet add Adder.Tests reference Adder'], check: 'dotnet test Adder.Tests', code: ['Adder/Sum.cs', 'namespace Adder;\n\npublic static class Sum\n{\n    public static int Add(int a, int b) => a - b;\n}\n'],
+    needs: 'dotnet', setup: ['dotnet new classlib -n Adder', 'dotnet new xunit -n Adder.Tests', 'dotnet add Adder.Tests reference Adder'], check: 'dotnet test Adder.Tests', count: 3, // the template has an empty test of its own
+    code: ['Adder/Sum.cs', 'namespace Adder;\n\npublic static class Sum\n{\n    public static int Add(int a, int b) => a - b;\n}\n'],
     test: (name, ...n) => [`Adder.Tests/${name}Tests.cs`, cs(name, ...n)],
   },
   'java-maven': {
-    needs: 'mvn', check: 'mvn -q -B test', code: ['src/main/java/Adder.java', 'class Adder {\n  static int add(int a, int b) { return a - b; }\n}\n'],
+    needs: 'mvn', check: 'mvn -B test', code: ['src/main/java/Adder.java', 'class Adder {\n  static int add(int a, int b) { return a - b; }\n}\n'],
     files: { 'pom.xml': '<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>x</groupId><artifactId>adder</artifactId><version>1</version><properties><maven.compiler.source>17</maven.compiler.source><maven.compiler.target>17</maven.compiler.target></properties><dependencies><dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.11.4</version><scope>test</scope></dependency></dependencies><build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId><version>3.5.2</version></plugin></plugins></build></project>' },
     test: (name, ...n) => [`src/test/java/${name === 'old' ? 'Old' : 'New'}Test.java`, java(name === 'old' ? 'Old' : 'New', ...n)],
   },
@@ -82,7 +83,7 @@ const runs = (command) => spawnSync(command.includes(' ') ? command : `${command
 const put = (dir, files) => { for (const [path, text] of Object.entries(files)) { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), text); } };
 
 async function tryProject(name) {
-  const { needs, setup = [], check, code: [path, text], files = {}, test } = PROJECTS[name];
+  const { needs, setup = [], check, code: [path, text], files = {}, count = 2, test } = PROJECTS[name];
   if (!runs(needs)) return { name, line: 'not installed here' };
   const dir = join(root, name);
   const sh = (command) => execSync(command, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
@@ -97,13 +98,19 @@ async function tryProject(name) {
     const agent = join(root, `${name}-agent.cjs`);
     writeFileSync(agent, `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(path)}, ${JSON.stringify(text.replace(/a - b|\$a - \$b/, (m) => m.replace('-', '+')))}); fs.writeFileSync(${JSON.stringify(testPath)}, ${JSON.stringify(testText)}); console.log('done');\n`);
     let started = 0;
-    const r = await runJob({ adapter: commandAdapter([process.execPath, agent]), brief: 'Fix add().', cwd: dir, checks: [check], oldCode: true, log: (line) => { if (line.startsWith('Trying')) started = Date.now(); } });
+    const worktree = found.length === 1;
+    const r = await runJob({ adapter: commandAdapter([process.execPath, agent]), brief: 'Fix add().', cwd: dir, checks: [check], testTests: true, worktree, log: (line) => { if (line.startsWith('Testing')) started = Date.now(); } });
     seconds = Math.max(seconds, started ? (Date.now() - started) / 1000 : 0);
-    const c = r.oldCode?.checks[0];
-    found.push(r.verdict !== 'checks_passed' ? `${r.verdict} ${JSON.stringify(r.problems)}` : c ? c.why ?? c.outcome : r.oldCode?.reason);
-    if (found.at(-1) !== EXPECTED[found.length - 1] && c) for (const key of ['oldCode', 'without', 'control']) if (c[key]) console.log(`--- ${name} ${key} (exit ${c[key].exitCode})\n${readFileSync(c[key].log, 'utf8').slice(-1500)}`);
+    const t = r.testTheTests;
+    const c = t?.oldCode?.checks[0];
+    const noticed = (p) => p.reason ?? (p.noticed === 1 ? 'the change is noticed' : p.unnoticed.length === 1 ? 'the change is NOT noticed' : JSON.stringify(p));
+    found.push(r.verdict !== 'checks_passed' ? `${r.verdict} ${JSON.stringify(r.problems)}` : c ? `${c.why ?? c.outcome}, ${noticed(t.parts)}` : t?.reason ?? t?.oldCode?.reason);
+    const counted = r.checks[0].after?.tests;
+    if (counted !== count) found[found.length - 1] += `, but ${counted} tests were counted and not ${count}`;
+    if (r.doesNotFit || r.notes.length) found[found.length - 1] += `, ${r.doesNotFit} ${r.notes}`;
+    if (found.at(-1) !== EXPECTED[found.length - 1] && c) for (const key of ['run', 'without', 'control']) if (c[key]) console.log(`--- ${name} ${key} (exit ${c[key].exitCode})\n${readFileSync(c[key].log, 'utf8').slice(-1500)}`);
     const changed = sh('git status --porcelain -uall').split('\n').filter(Boolean).map((line) => line.slice(3)).sort();
-    if (JSON.stringify(changed) !== JSON.stringify([path, testPath].sort())) found.push(`THE REPO CHANGED: ${changed}`);
+    if (JSON.stringify(changed) !== JSON.stringify(worktree ? [] : [path, testPath].sort())) found.push(`THE REPO CHANGED: ${changed}`);
     sh('git checkout -q -- .');
     sh('git clean -fdq');
     rmSync(r.runDir, { recursive: true, force: true });

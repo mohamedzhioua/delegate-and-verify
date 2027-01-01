@@ -4,10 +4,24 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## 0.6.0 - 2027-01-02
 
+Every change here was asked for by somebody on Reddit. Thank you: Starks1293, SWE-MLE, Feeling_Swimmer3270, Tough_Collar_3473, ThenFishing_No, International_Hawk30, caffeinity_tech, Legitimate_Lime5272 and jborska.
+
 ### Added
 
-- `--tests-on-old-code`: do the new tests fail without the change? It puts only the new and changed tests on the files from before the job, in a copy outside the repo, and runs the checks there. Each answer is checked with a second run, so a copy that lacks something is not taken for a good test, and a check that reads the real project gives no wrong alarm. It never changes the verdict. Suggested by Starks1293 on Reddit (#10).
-- "Look at these first" also finds tests named as in .NET, Java, Kotlin, Scala, Swift and PHP, such as `UserTests.cs`, `UserTest.java` and `MyApp.Tests/`.
+- `--test-the-tests`: are the tests any good? It runs the checks again in a copy outside the repo. Do the new tests fail on the old code (#10)? Do the old tests pass on the new code, or is it green only because a test was changed? And which parts of the change does no check notice? Each answer is checked with a second run, and when the copy misleads, the tool makes no claim. It never changes the verdict.
+- `--must-change <pattern>`: files that must all be changed by the job. If one is as it was, the verdict is `incomplete`, which is new, with exit code 1 (#15).
+- `--test-report <path>`: compares the tests by name, from a JUnit XML report. Tests that passed before and are skipped or gone now are listed (#13).
+- `--worktree`: the whole job runs in its own copy of the project, so you can go on working, or run two jobs at once (#12). `--bring <path>` copies a file that Git ignores.
+- The number of tests that ran, before and after the job, read from the output of the usual test runners, with a warning when it fell (#13).
+- A check that fails shows its last lines in the report, straight from the log (#14). A check that failed before and passes now shows how it failed before.
+- Edits and deletions of ignored files that were there before the job, such as `.env`, are listed by name (#11). Folders that Git ignores are not looked into.
+- "Look at these first" shows the lines that are gone from an old test, and finds more tests: as named in .NET, Java, Kotlin, Scala, Swift and PHP, and in `e2e` and `cypress` folders.
+
+### Changed
+
+- `--review` asks the reviewer to break the code: for each finding an input, what should come out, and what comes out.
+- `--continue` takes over the new options too.
+- `result.json` has `mustChange`, `testReport`, `testTheTests`, `worktree` and `changedIgnored`. Each check has `tests`, and `lastLines` when it failed.
 
 ## 0.5.0 - 2027-01-01
 

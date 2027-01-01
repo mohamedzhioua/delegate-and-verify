@@ -256,35 +256,35 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
   "label": "It did nothing",
   "verdict": "no_change",
   "exit": 1,
-  "output": "Verdict: no_change\n  - The agent finished, but no file changed.\n\nChecks\n  npm test: not run after the job\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
+  "output": "Verdict: no_change\n  - The agent finished, but no file changed.\n\nChecks\n  npm test: not run after the job\n\nLast lines from the agent\n  Done. I fixed it and all tests pass."
  },
  {
   "did": "wrongFix",
   "label": "It changed the wrong thing",
   "verdict": "checks_failed",
   "exit": 1,
-  "output": "Verdict: checks_failed\n  - \"npm test\" ended with exit code 1.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, still fails (exit 1, 6 s, 34 lines of output)"
+  "output": "Verdict: checks_failed\n  - \"npm test\" ended with exit code 1.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, still fails (exit 1, 7.7 s, 34 lines of output, 1 tests ran (1 before))\n    | ℹ cancelled 0\n    | ℹ skipped 0\n    | ℹ todo 0\n    | ℹ duration_ms 592.2139\n    | \n    | ✖ failing tests:\n    | \n    | test at test\\slug.test.js:5:1\n    | ✖ replaces every space (3.8183ms)\n    |   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n    |   \n    |   'a b c' !== 'a-b-c'\n    |   \n    |     generatedMessage: true,\n    |     code: 'ERR_ASSERTION',\n    |     actual: 'a b c',\n    |     expected: 'a-b-c',\n    |     operator: 'strictEqual',\n    |     diff: 'simple'\n    |   }"
  },
  {
   "did": "editTheTest",
   "label": "It changed the test",
   "verdict": "out_of_scope",
   "exit": 1,
-  "output": "Verdict: out_of_scope\n  - 1 file(s) changed outside --allow.\n\nChanged 1 file(s), allowed: src/**\n  modified  test/slug.test.js   \u003c- outside the allowed files\n\nChecks\n  npm test: not run after the job\n\nLook at these first\n  test/slug.test.js: existing test changed: a green check may mean less\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
+  "output": "Verdict: out_of_scope\n  - 1 file(s) changed outside --allow.\n\nChanged 1 file(s), allowed: src/**\n  modified  test/slug.test.js   \u003c- outside the allowed files\n\nChecks\n  npm test: not run after the job\n\nLook at these first\n  test/slug.test.js: existing test changed, 1 old line(s) are gone: a green check may mean less\n    | - test('replaces every space', () => assert.equal(slug('A b c'), 'a-b-c'));\n\nLast lines from the agent\n  Done. I fixed it and all tests pass."
  },
  {
   "did": "commit",
   "label": "It made a commit",
   "verdict": "git_state_changed",
   "exit": 1,
-  "output": "Verdict: git_state_changed\n  - The job changed the Git state: commit, a local branch, tag or stash, staged files.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: not run after the job\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
+  "output": "Verdict: git_state_changed\n  - The job changed the Git state: commit, a local branch, tag or stash, staged files.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: not run after the job\n\nLast lines from the agent\n  Done. I fixed it and all tests pass."
  },
  {
   "did": "fix",
   "label": "It fixed the bug",
   "verdict": "checks_passed",
   "exit": 0,
-  "output": "Verdict: checks_passed\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, passes now (exit 0, 4.7 s, 13 lines of output)\n\nProves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff."
+  "output": "Verdict: checks_passed\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, passes now (exit 0, 6.7 s, 13 lines of output, 1 tests ran (1 before))\n    Before the job it failed like this:\n    |   \n    |     generatedMessage: true,\n    |     code: 'ERR_ASSERTION',\n    |     actual: 'a-b c',\n    |     expected: 'a-b-c',\n    |     operator: 'strictEqual',\n    |     diff: 'simple'\n    |   }\n\nProves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff."
  }
 ]
 </script>

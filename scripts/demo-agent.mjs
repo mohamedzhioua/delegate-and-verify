@@ -16,5 +16,7 @@ const git = (...args) => execFileSync('git', ['-c', 'user.name=demo', '-c', 'use
   editTheTest() { edit('test/slug.test.js', "'a-b-c'", "'a-b c'"); },
   commit() { fix(); git('commit', '-qam', 'Fix slug'); },
   fix,
+  // The fix is right, but the new test would pass without it.
+  weakTest() { edit('src/total.js', 'Math.round', 'Math.floor'); edit('test/total.test.js', '\n\n', "\n\ntest('takes 10 percent off', () => assert.equal(total(200, 10), 180));\n"); },
 })[process.argv[2]]();
-console.log('Done. I fixed slug() and all tests pass.');
+console.log('Done. I fixed it and all tests pass.');

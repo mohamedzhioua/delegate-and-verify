@@ -217,7 +217,7 @@ export function render(r) {
   if (r.checks.length) {
     out.push('', r.task.joined ? 'Checks ("before" is before the first job)' : 'Checks');
     for (const c of r.checks) {
-      const tests = Number.isInteger(c.after?.tests) ? `, ${c.after.tests} tests ran${Number.isInteger(c.before?.tests) ? ` (${c.before.tests} before)` : ''}` : '';
+      const tests = Number.isInteger(c.after?.tests) ? `, ${c.after.tests} tests ran${Number.isInteger(c.before?.tests) ? `, ${c.before.tests} before` : ''}` : '';
       out.push(`  ${c.command}: ${c.state}${c.after ? ` (exit ${c.after.exitCode ?? 'none'}, ${c.after.seconds} s, ${c.after.outputLines} lines of output${tests})` : ''}`, ...lastLinesOf(c.after));
       if (c.state === 'failed before, passes now' && c.before.lastLines) out.push('    Before the job it failed like this:', ...lastLinesOf(c.before, 8));
     }

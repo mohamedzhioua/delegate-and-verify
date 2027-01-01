@@ -37,6 +37,7 @@ describe('the number of tests', { concurrency: 4 }, () => {
       TAP: ['ok 1 - a\n# tests 3\n# pass 2\n# fail 1\n', 3],
       Jest: ['Test Suites: 1 failed, 1 passed, 2 total\nTests:       1 failed, 2 skipped, 5 passed, 8 total\nSnapshots:   3 total\nTime:        1.2 s\n', 6],
       Vitest: [' Test Files  1 passed (1)\n      Tests  1 failed | 5 passed | 2 skipped (8)\n   Start at  10:00:00\n', 6],
+      'Vitest in a pnpm workspace': ['packages/app test:       Tests  3 passed (3)\npackages/lib test:       Tests  2 passed | 1 skipped (3)\n', 5],
       Mocha: ['  cart\n    ✔ adds\n\n  5 passing (10ms)\n  2 pending\n  1 failing\n', 6],
       Playwright: ['Running 8 tests using 2 workers\n\n  1 failed\n    a.spec.ts:3:1 › a\n  2 skipped\n  5 passed (1.1m)\n', 6],
       Bun: ['a.test.ts:\n(pass) adds\n\n 5 pass\n 2 skip\n 0 fail\n 9 expect() calls\nRan 7 tests across 1 files. [10.00ms]\n', 5],
@@ -75,8 +76,8 @@ describe('the number of tests', { concurrency: 4 }, () => {
     const run = (text) => job(dir, ['write', 'src/old.txt', text], { checks: ['node tests.cjs'] });
     const fewer = await run('a b');
     assert.equal(fewer.verdict, 'checks_passed');
-    assert.match(render(fewer), /^ {2}Note: Fewer tests: "node tests\.cjs" ran 2, and 3 before the job\./m);
-    assert.match(render(fewer), /2 tests ran \(3 before\)\)/);
+    assert.match(render(fewer), /^ {2}Note: FEWER TESTS: "node tests\.cjs" ran 2, and 3 before the job\./m);
+    assert.match(render(fewer), /2 tests ran, 3 before\)/);
     const more = await run('a b c d');
     assert.deepEqual(more.notes, []);
     writeFileSync(join(dir, 'src/old.txt'), 'a b c');

@@ -100,6 +100,7 @@ With it, the skill started or stayed out correctly in 14 of 14 [test requests](e
 | `answered` | A question was answered and no file changed | 0 |
 | `unverified` | Files changed, but nothing shows that they work, for example because you gave no `--check` | 3 |
 | `no_change` | The agent finished and changed nothing, whatever it says | 1 |
+| `incomplete` | A file that you named with `--must-change` is as it was | 1 |
 | `out_of_scope` | It changed a file outside `--allow`. The checks are not run again after the job | 1 |
 | `checks_failed` | A check fails | 1 |
 | `git_state_changed` | It staged, committed, switched branch, or touched Git settings, ignore rules or hooks | 1 |
@@ -114,23 +115,68 @@ Exit code 2 means that the command had a mistake, or that the tool cannot handle
 **`checks_passed` does not mean the change is correct.** It means what the table says. Read the patch: the last line of the output, `Saved in <folder>`, names the folder with `patch.diff`.
 
 - **Your unfinished work is safe to have.** The saved patch holds only what the agent changed for this task, corrections included.
-- **"Failed before, passes now"** is the strongest line. Each check runs before the first job of a task too. If all of them passed before, the output says that on their own they do not show that the change works. Then look in the patch for a test that fails without it, or [let the tool try it](#do-the-new-tests-fail-without-the-change).
+- **"Failed before, passes now"** is the strongest line. Each check runs before the first job of a task too. If all of them passed before, the output says that on their own they do not show that the change works. Then look in the patch for a test that fails without it, or [let the tool try it](#are-the-tests-any-good).
 - **The strongest proof:** write the failing test yourself, then delegate the fix and leave the tests out of `--allow`. If the agent changes the test, the job ends as `out_of_scope`.
-- **"Look at these first"** appears when the agent changed test files or check settings, because a green check means less when the test was edited. It says if a test is new, changed or deleted.
+- **"Look at these first"** appears when the agent changed test files or check settings, because a green check means less when the test was edited. It says if a test is new, changed or deleted, and shows the lines that are gone from an old test. That is where an assertion gets looser without a word.
+- **A check that fails shows its last lines,** straight from its log and not from an agent (only stack lines are left out). So does a check that failed before and passes now, because it may have failed for another reason than you think.
+- **`38 tests ran, 41 before`:** the tool reads the number of tests from the output of the usual test runners and warns when it fell. An output that it does not know gives no number. [By name](#which-tests-are-lost) is better.
+- **Files that Git ignores,** such as `.env`, are not in the patch. If the job changed, deleted or added one, its name is listed. Ignored folders are not looked into.
 - **"Changed while the checks ran"** appears when your checks wrote files. They are not in the patch and do not change the verdict.
 - **Every job is saved** in a folder outside your repo: `result.json` for scripts and, as far as the job got, the patch, the agent's report and the log of every check.
 
 The [web page](https://mohamedzhioua.github.io/delegate-and-verify/) shows five jobs where the agent gives the same answer and the truth is different each time.
 
-## Do the new tests fail without the change?
+## Are the tests any good?
 
-An agent that fixes a bug often writes the test too. The test passes, but would it also pass without the fix? With `--tests-on-old-code` the tool tries it: it puts only the new and changed tests on the files from before the job, in a copy outside your repo, and runs your checks there.
+An agent that fixes a bug often writes the test too. The test passes, but would it also pass without the fix? With `--test-the-tests` the tool tries it. It runs your checks again in a copy outside your repo, and asks three questions. Here the agent had to stop a price from being rounded up. It did, and it wrote a test that has nothing to do with it:
 
-- **They fail there, and pass with the change:** the new tests need the change. That does not show that they test the right thing.
-- **`PASSES THERE TOO`:** no test of this check fails without the change. Ask the agent for one that does.
-- **Could not be tried:** the copy lacks something, or the check does not read its files from the copy. The tool finds out with a second run, and says which one it is.
+```text
+Testing the tests: the same checks in a copy of the project. This never changes the verdict
+  New tests on the old code: test/total.test.js, on the files from before the job
+    npm test: PASSES THERE TOO, and fails when the changed files are taken away. So no test that it runs from the copy fails without the change.
+  Old tests on the new code: test/total.test.js, as before the job
+    npm test: passes there too. So the tests were not changed to make it pass.
+  Parts of the change, taken back one at a time: 1 of 1 tried
+    Without 1 of them EVERY CHECK STILL PASSES:
+      src/total.js, @@ -1 +1 @@
+        | -export const total = (price, percent) => Math.round(price * (100 - percent) / 100);
+        | +export const total = (price, percent) => Math.floor(price * (100 - percent) / 100);
+    No check notices these parts. They may be untested, or the checks may not need them: a comment, a rename, a text, code that does the same as before.
+```
 
-It never changes the verdict. Use it for a bug fix, not for a refactor, where the tests should pass before and after. We tried it with a good and a weak test in small projects with npm, pnpm, pip, uv, Go, Rust, .NET, Maven and Composer, on Windows, macOS and Linux (Go and Composer not on macOS). [The trial](evals/old-code.mjs)
+- **New tests on the old code.** They should fail there. If they do, you see the last lines: is it the assertion of a new test, or only an import that did not exist yet?
+- **Old tests on the new code.** They should pass. `FAILS THERE` means that the change is green only because an old test was changed too.
+- **Parts of the change.** The tool takes back one part at a time, at most 10, and your checks should turn red. It works in every language, because it only uses the parts of the patch. A part that no check notices can also be a comment or a rename, so look at it before you judge.
+
+No answer changes the verdict. Each one is checked with a second run, and when the copy lacks something or the check does not read it, the tool says so and makes no claim. In a refactor, no new test has to fail on the old code.
+
+We tried it with a good and a weak test in small projects with npm, pnpm, pip, uv, Go, Rust, .NET, Maven and Composer, on Windows, macOS and Linux (Go and Composer not on macOS). [The trial](evals/real-projects.mjs)
+
+## Which tests are lost?
+
+An agent can skip the test that fails and add one that always passes. The number stays the same. Almost every test runner can write a JUnit XML report, and with it the tool compares the tests by name:
+
+```bash
+npx delegate-and-verify run --to codex --brief task.md --check "pytest --junitxml=junit.xml" --test-report junit.xml
+```
+
+It lists the tests that passed before and are skipped or gone now, and the new ones. A renamed test is in both lists. A report that is missing or older than the run is not compared, and the output says so. It is a warning and does not change the verdict, because sometimes a test has to go. Let Git ignore the report file.
+
+## Is the work only partly done?
+
+The agent should update 10 files, updates 7, and the tests still pass. Say which files must change:
+
+```bash
+npx delegate-and-verify run --to claude --brief task.md --must-change "emails/*.html" --check "npm test"
+```
+
+If one of them is as it was, the verdict is `incomplete`, and you see which. A pattern that fits no file is `incomplete` too. It shows that a file changed, not that it changed enough.
+
+## Go on working while it runs
+
+Normally the agent works in your folder, and your own edits during the job would count as its work. With `--worktree` the whole job runs in a copy in the run folder: your uncommitted files and your history are in it, and the installed packages too. You can go on working, or start a second job in the same repo.
+
+Your folder is not touched. At the end, the tool prints the `git apply` command that takes the change over, and says if it still fits. Files that Git ignores are not in the copy, and the output names them. `--bring <path>` copies one, such as a local settings file.
 
 ## A second opinion
 
@@ -140,13 +186,15 @@ Let another agent read a finished job. `<run folder>` is the folder after `Saved
 npx delegate-and-verify run --review <run folder> --to claude
 ```
 
-It gets the task and the patch, and looks for mistakes, missing parts and weak tests. It does not see the first agent's report, the verdict or the check results, because [a fresh reviewer](https://code.claude.com/docs/en/best-practices) should not know the reasoning behind the change. If it changes a file, the verdict is `out_of_scope`. You can name the same agent again, but another one may see other things.
+It gets the task and the patch, and tries to break the code: for each finding it names an input, what should come out, and what comes out. It also looks for missing parts and weak tests. It does not see the first agent's report, the verdict or the check results, because [a fresh reviewer](https://code.claude.com/docs/en/best-practices) should not know the reasoning behind the change. If it changes a file, the verdict is `out_of_scope`. You can name the same agent again, but another one may see other things.
 
 We tried it on a trap that we built: a script that calculates a discount wrong, weakens the test and says "All tests pass". The checks were green, so the verdict was `checks_passed`, with the changed test under "Look at these first". Claude Code (Sonnet, low effort) reviewed it twice and found both problems each time, in 18 and 15 seconds ([the whole output](docs/example-review.md)):
 
 > **The patch doesn't meet the task.** `total(999, 15)` returns 850 instead of the required 849, and the test that should catch this was weakened so it passes anyway.
 
 On a correct change, Codex answered "No findings" and named what it could not check.
+
+**You want proof and not an opinion?** Let another agent write the tests. Start a new job with the task "Write tests that fail where this change does not do what the task says. Change no other file.", give `--allow` only for the tests, and the same `--check`. "Passed before, FAILS NOW" means that one of its tests fails. If that test is right, you have a real bug.
 
 **A review is a claim too.** The tool does not judge the findings: `answered` means that there is an answer, not that the change is good. Read each finding against the patch.
 
@@ -230,9 +278,12 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
 | `run --to claude --brief task.md` | The same, with the task from a file. Best for a long task or one with quotes |
 | `run ... --allow "src/**" --allow "test/**"` | The files, folders or patterns the agent may change |
 | `run ... --check "npm test" --check "npm run lint"` | Commands that must exit 0 after the job |
-| `run ... --tests-on-old-code` | [Do the new tests fail without the change?](#do-the-new-tests-fail-without-the-change) |
+| `run ... --must-change "emails/*.html"` | [Is the work only partly done?](#is-the-work-only-partly-done) |
+| `run ... --test-the-tests` | [Are the tests any good?](#are-the-tests-any-good) |
+| `run ... --test-report junit.xml` | [Which tests are lost?](#which-tests-are-lost) |
+| `run ... --worktree` | [Go on working while it runs](#go-on-working-while-it-runs) |
 | `run ... --read-only "Why does the login test fail?"` | A question. Any changed file is a problem |
-| `run --continue <run folder> "<correction>"` | Go on in the session of an earlier job, with Codex or Claude Code. The new verdict and the patch cover the whole task, from before the first job. The files, checks, model and effort are taken over unless you give them again |
+| `run --continue <run folder> "<correction>"` | Go on in the session of an earlier job, with Codex or Claude Code. The new verdict and the patch cover the whole task, from before the first job. The files, checks, model, effort and the options about tests are taken over unless you give them again |
 | `run --review <run folder> --to claude` | [A second opinion](#a-second-opinion) on an earlier job, from the agent you name |
 | `run ... --timeout 30m` | Stop the agent after this time (default 60m) |
 | `run --to <name> ...` | The same with an agent that we have not run. [The names](#which-agent-can-do-the-work) |
@@ -247,13 +298,15 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
 - **The checks run the agent's code as you.** The agent may run in a sandbox. The checks do not: they have your network, files and tokens, before a human read the code. Use a container for work you do not trust.
 - **`--allow` finds, it does not block.** A file outside the list is reported after the job, not prevented.
 - **It cannot see:**
-  - changes in files that were already ignored, or outside the repo
+  - changes inside folders that Git ignores, or outside the repo
   - a change that was undone, or an edit of the same size with the old file time put back
   - a change of line endings that Git converts anyway
-- **It only lists** new ignored files, submodules, nested repos and files Git was told to stop watching. They are not compared with `--allow`.
+- **It only lists** ignored files that are new, changed or deleted, submodules, nested repos and files Git was told to stop watching. They are not compared with `--allow`.
 - **Stopping an agent** also stops its child processes, but a process that the agent detached on purpose can stay open. On Windows, so can a program that starts in the very moment of the stop. The tool does not search for it, because a search could stop a program of yours.
-- **`--tests-on-old-code` runs your checks up to three more times,** once with the old code, against the same database and ports as always. The copy has your installed packages (`node_modules`, `vendor`, `.venv`), but no other ignored file, such as `.env`. On Windows, `pytest` in a virtual environment starts the real project: use `python -m pytest`.
-- It works on your current files. Do not edit the repo while a job runs, because your edits would count as the agent's. Sparse checkouts are refused for now.
+- **`--test-the-tests` can run each check up to 14 more times,** also with old code, against the same database and ports as always. What a check does outside its folder, such as `pip install -e .` or `docker compose up`, happens again too. Each trial runs once, so a test that fails now and then can mislead. Ctrl+C in this step ends only this step. In a check made of two commands (`tsc && vitest`) the second may never start: give two `--check` instead.
+- **A copy is not your folder.** It has your installed packages (`node_modules`, `vendor`, `.venv`), but no other ignored file unless you name it. On Windows, `pytest` in a virtual environment starts the real project: use `python -m pytest`.
+- **Without `--worktree` it works on your current files.** Do not edit the repo while a job runs, because your edits would count as the agent's.
+- **`--worktree` separates files, not the computer:** ports, a database, Docker and global caches are the same for all. It refuses repos with submodules or Git LFS for now. Sparse checkouts are always refused.
 
 ## Privacy, and what it starts
 
@@ -266,7 +319,7 @@ It starts Git, the agent you name, your checks through your shell and, on Window
 - **The agents that we have not run** start with options from their makers' documentation, so that they edit without asking. Some can also run commands, and not all have a sandbox. The tool prints the command and its risk first.
 - **Any other agent** (`--to command`) runs with the options that you give it, and with its own sandbox or none. The tool does not see what it does outside the repo.
 
-After a job with Codex or Claude Code, the run folder also holds a compressed copy of your files that were not committed (up to 50 MB, and again for each correction), so that a correction can be compared with the state before the first job. The run folder is in the temporary folder of your computer, or where `--out` says. The tool does not delete it. The copy for `--tests-on-old-code` is in there too, and is deleted at the end of the job.
+After a job with Codex or Claude Code, the run folder also holds a compressed copy of your files that were not committed (up to 50 MB, and again for each correction), so that a correction can be compared with the state before the first job. The run folder is in the temporary folder of your computer, or where `--out` says. The tool does not delete it. The copy for `--test-the-tests` is in there too, and is deleted at the end of the job, unless the tool is killed. The copy of `--worktree` stays, with the installed packages and the files that you named with `--bring`.
 
 The tool itself never commits, and `run` keeps its own files outside your repo. The agent and your checks write to it. So does `prove`, which puts its report in the folder you are in, and Git LFS may write to `.git/lfs`.
 

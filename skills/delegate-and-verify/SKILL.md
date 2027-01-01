@@ -14,7 +14,8 @@ compatibility: Needs Node 20 or later, Git 2.31 or later, and the other agent in
 Another agent does the work. The tool in this folder starts it, compares the files before and after, runs the checks and prints one
 verdict. Never judge the job by what the agent says it did.
 
-`<skill>` below is the folder you read this file from, for example `.claude/skills/delegate-and-verify` in the repo or the home folder.
+`<skill>` below is the folder you read this file from, for example `.claude/skills/delegate-and-verify` or
+`.agents/skills/delegate-and-verify` in the repo or the home folder.
 
 ## 1. Write the task
 
@@ -26,7 +27,7 @@ task break in some shells. Save it in the system temp folder (`$env:TEMP` or `/t
 - what must stay as it is
 - facts from this conversation it cannot find in the repo
 
-One task per job. Find the project's real check commands first (package.json, Makefile, CI files). Strongest proof:
+One task per job. Find the project's real check commands first (AGENTS.md, package.json, Makefile, CI files). Strongest proof:
 write the failing test yourself first and watch it fail. Then delegate the fix with that test in `--check`, and without the test
 folder in `--allow`: if the agent changes the test, the job ends as `out_of_scope`.
 
@@ -44,13 +45,21 @@ node "<skill>/scripts/cli.mjs" run --to codex --brief <task file> --allow "src/b
   for the option that lets it edit without asking, and ask the user before you use it.
 - `--allow`: every file, folder or pattern it may change. Include the test files if it should write tests.
 - `--check`: a command that must exit 0. Give at least one, or the job can only end as `unverified`.
-- `--tests-on-old-code`: for a bug fix when the agent writes the test. Do the new tests fail without the fix? Not for a refactor.
+- `--must-change`: when the task names files that must all change ("update the 10 templates"), name them here, as in `--allow`. One that is as it was
+  makes the job `incomplete`.
+- `--test-the-tests`: when the agent writes or changes tests. It runs the checks up to 14 more times in a copy, so leave it out when one run takes
+  minutes, or when the checks change something outside the repo, such as a shared database.
+- `--test-report <file>`: when the checks write a JUnit XML report, or can with an option (`pytest --junitxml=junit.xml`). Lost tests are then named.
+- `--worktree`: when the user wants to go on working in the repo, or you start a second job in it. The job runs in a copy, and you take the change over
+  with the `git apply` command that the report prints, after your review and only if the user wants it. The report names ignored files that are not in
+  the copy: ask the user before you add one with `--bring`, because it may hold secrets.
 - A question about the code: `--read-only`, without `--allow` and `--check`. Time limit: `--timeout 30m` (default 60m). More: `--help`.
 - Exit code 2: the agent did not start. A mistake in the command: correct it and run it again. A message about the repo (merge conflicts,
   another job): tell the user and change nothing.
 
-**Run it in the background, then wait.** A job can take longer than your own command limit, and a killed command gives no verdict. Until the job ends, change no file in the repo and start nothing that writes there (tests, a formatter, an
-install): it would count as the agent's work. The first line on stderr names the run folder: `[delegate-and-verify] Run folder: ...`. The job is over when
+**Run it in the background, then wait.** A job can take longer than your own command limit, and a killed command gives no verdict. Until the job ends,
+change no file in the repo and start nothing that writes there (tests, a formatter, an install): it would count as the agent's work. Only with
+`--worktree` you may. The first line on stderr names the run folder: `[delegate-and-verify] Run folder: ...`. The job is over when
 `result.json` exists there. If the command is gone and there is no `result.json`, treat the job as failed and look at `git status` yourself.
 
 **Only in Codex: the user decides whether the agent may run outside the sandbox.** The sandbox has no network, and the other agent needs it,
@@ -68,9 +77,10 @@ says that another user owns the folder.
 
 | Verdict | What to do |
 |---|---|
-| `checks_passed` | Go to step 4. It does not mean the change is correct. After "PASSES THERE TOO", no test shows the fix: ask for one that does (step 5). |
+| `checks_passed` | Go to step 4. It does not mean the change is correct. Read every line in capitals first. |
 | `unverified` | Nothing shows that it works. Do what the line below the verdict says, or run a check yourself, then step 4. |
-| `checks_failed` | Read the check log in the run folder, then step 5. |
+| `incomplete` | Files that had to change are as they were, or a pattern fits no file. The output names them. Ask for the rest in a correction (step 5). |
+| `checks_failed` | Read the last lines of the check in the output, or its log in the run folder, then step 5. |
 | `out_of_scope` | Files outside `--allow` changed, so the checks did not run. Look at each one. Not needed: a correction puts it back. Needed: ask the user, then give the longer `--allow` list in the correction. |
 | `git_state_changed` | It staged, committed, switched branch, or changed Git settings or hooks. Tell the user. |
 | `no_change` | It did nothing, whatever it says. Read `report.md` for the reason. |
@@ -81,11 +91,22 @@ says that another user owns the folder.
 ## 4. Review the change
 
 Read all of `patch.diff` in the run folder. It does not hold the work that was already there, and after "judged alone" not the
-earlier jobs: read their patches too. New ignored files, and files changed while the checks ran, are not in it: the output lists them.
+earlier jobs: read their patches too. Ignored files that changed, and files changed while the checks ran, are not in it: the output lists them. Tell the
+user when a file like `.env` changed.
 
-1. Start with "Look at these first": changed tests and check settings can make a check pass for the wrong reason.
+1. Start with "Look at these first": changed tests and check settings can make a check pass for the wrong reason. Compare each old line that is gone with
+   the line that took its place.
 2. Compare it with the task: what is missing, and what did nobody ask for?
 3. Look for made-up results, errors that are caught and hidden, and calls to functions that do not exist.
+
+What the lines in capitals mean:
+
+- `PASSES THERE TOO`: no new test shows the fix. Ask for one that fails on the old code (step 5).
+- `FAILS THERE` under "Old tests on the new code": the check is green only because an old test was changed. Unless the task asked for other behaviour, the
+  test was weakened.
+- `EVERY CHECK STILL PASSES` without a part: nothing tests that part. If it is more than a comment, a text or a rename, ask for a test.
+- `TESTS LOST` or `FEWER TESTS`: find the lost ones. A renamed test is listed as gone and as new.
+- When a new test fails on the old code, read its last lines. If it stops at an import or a missing name, it shows only that the code is new.
 
 If the user wants a second opinion on the job: `node "<skill>/scripts/cli.mjs" run --review <run folder> --to <agent>`, started like
 any job (step 2). That agent gets the task and the patch, not the report. Its findings are claims too: check each one against the
@@ -95,8 +116,8 @@ patch and the code before you pass it on or act on it.
 
 - **Good:** tell the user what changed, the verdict and the check results. The tool never commits. You commit only if they asked you to.
 - **Needs a correction:** with Codex or Claude Code, give `--continue <run folder>` of the last job of this task instead of `--to`, and write only
-  what is wrong and what must stay. `--allow`, `--check`, `--model` and `--effort` are taken over; one that you give replaces the old one
-  completely. The new verdict and `patch.diff` cover the whole task, unless a note says "judged alone". Claude Code gets no shell here, so it cannot
+  what is wrong and what must stay. `--allow`, `--must-change`, `--check`, `--test-report`, `--test-the-tests`, `--model` and `--effort` are taken over;
+  one that you give replaces the old one completely. The new verdict and `patch.diff` cover the whole task, unless a note says "judged alone". Claude Code gets no shell here, so it cannot
   delete or move a file. With another agent, start a new job. After two failed corrections, stop and tell the user.
 - **Wrong:** ask first. Then undo only this task: `git -C "$(git rev-parse --show-toplevel)" apply -R "<run folder>/patch.diff"`. If a file no
   longer fits, it changes nothing: tell the user. Ask about each file that the output lists as changed between the jobs, and after "judged alone" undo
@@ -106,5 +127,5 @@ Always report the verdict word, the checks with their exit codes, and anything y
 
 ## Several tasks
 
-Never two jobs at once in the same working tree. Cut the work into tasks that can be reviewed and tested alone, and show the list to the user.
+Never two jobs at once in the same working tree, except with `--worktree`, and then only tasks that touch different files. Cut the work into tasks that can be reviewed and tested alone, and show the list to the user.
 Start the next one only after a good verdict and your review of the last patch. No commit is needed in between: each patch holds its own task.

@@ -7,6 +7,9 @@ const READ_LIMIT = 50 * 1024 * 1024;
 const all = (text, pattern) => [...text.matchAll(pattern)].reduce((sum, m) => sum + Number(m[1]), 0);
 const ran = (text) => all(text, /(\d+) (?:passed|failed|errors?)\b/g);
 
+// What pnpm ("packages/app test: ") and Turborepo ("app:test: ") put in front of each line.
+const OF_PACKAGE = /^(?:\S+ test\S*|\S+:test\S*): +/;
+
 // One line of a summary, and the number of tests that ran by it. A line counts once, for the first pattern that fits.
 const SUMMARIES = [
   [/^(?:ℹ|#) +(?:pass|fail) +(\d+)$/, (m) => Number(m[1])], // node:test, TAP
@@ -39,7 +42,7 @@ export function countTests(text) {
     if (began) { python = Number(began[1]); sum = (sum ?? 0) + python; continue; }
     if (python !== null && /^(OK|FAILED)\b/.test(line)) { sum -= all(line, /skipped=(\d+)/g); python = null; continue; }
     for (const [pattern, count] of SUMMARIES) {
-      const m = pattern.exec(line);
+      const m = pattern.exec(line) ?? pattern.exec(line.replace(OF_PACKAGE, ''));
       if (!m) continue;
       sum = (sum ?? 0) + count(m);
       break;
@@ -56,5 +59,5 @@ export function countTestsIn(log) {
 export function fewerTests({ command, before, after }) {
   if (!before?.tests || after?.exitCode !== 0) return null;
   if (after.tests === null) return `"${command}" ran ${before.tests} tests before the job. Now its output names no number. Look if they still run.`;
-  return after.tests < before.tests ? `Fewer tests: "${command}" ran ${after.tests}, and ${before.tests} before the job. Look in the patch which ones are gone or skipped.` : null;
+  return after.tests < before.tests ? `FEWER TESTS: "${command}" ran ${after.tests}, and ${before.tests} before the job. Look in the patch which ones are gone or skipped.` : null;
 }

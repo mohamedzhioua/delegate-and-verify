@@ -41,7 +41,7 @@ export function readTests(xml) {
       open = empty ? null : test;
     } else if (open && !closing && RESULTS[tag] && WORST[RESULTS[tag]] > WORST[open.result]) {
       open.result = RESULTS[tag];
-      if (open.result === 'failed') Object.assign(open, { word: tag, message: (attributes(source).message ?? '').trim().split(/\r?\n/)[0] });
+      if (open.result === 'failed') Object.assign(open, { word: tag, message: (attributes(source).message ?? '').replace(/\s+/g, ' ').trim() });
     }
   }
   return isReport && !suites.length ? tests : null; // a report that was cut off is none
