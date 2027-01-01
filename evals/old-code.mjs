@@ -21,9 +21,9 @@ const cs = (name, a, b, result) => `namespace Adder.Tests;\n\npublic class ${nam
 const java = (name, a, b, result) => `import static org.junit.jupiter.api.Assertions.assertEquals;\nimport org.junit.jupiter.api.Test;\n\nclass ${name}Test {\n  @Test void sum() { assertEquals(${result}, Adder.add(${a}, ${b})); }\n}\n`;
 const php = (name, a, b, result) => `<?php\nclass ${name}Test extends PHPUnit\\Framework\\TestCase {\n    public function testSum(): void { $this->assertSame(${result}, add(${a}, ${b})); }\n}\n`;
 const PYPROJECT = '[project]\nname = "adder"\nversion = "0.1.0"\nrequires-python = ">=3.10"\n\n[build-system]\nrequires = ["setuptools>=61"]\nbuild-backend = "setuptools.build_meta"\n';
-const both = ['fails_without_change', 'passes_without_change'];
+const EXPECTED = ['fails_without_change', 'passes_without_change'];
 
-// `code` is the file with the bug, `test(name, a, b, result)` the text of a test, `expected` the outcome with the good and the weak test.
+// `code` is the file with the bug, `test(name, a, b, result)` the text of a test. `EXPECTED` is the outcome with the good and with the weak test.
 const PROJECTS = {
   'npm-vitest': {
     needs: 'npm', setup: [NPM], check: 'npm test', code: ['src/add.ts', 'export const add = (a: number, b: number) => a - b;\n'],
@@ -46,12 +46,12 @@ const PROJECTS = {
     needs: anyPython, setup: [`${anyPython} -m venv .venv`, `${python} -m pip install -q pytest`], check: `${python} -m pytest -q`, code: ['adder.py', 'def add(a, b):\n    return a - b\n'],
     test: (name, ...n) => [`tests/test_${name}.py`, py(name, ...n)],
   },
-  'python-editable': { // the installed package leads to the real project, and a copy cannot change that
-    needs: anyPython, setup: [`${anyPython} -m venv .venv`, `${python} -m pip install -q pytest -e .`], check: `${python} -m pytest -q`, code: ['src/adder/__init__.py', 'def add(a, b):\n    return a - b\n'],
-    files: { 'pyproject.toml': PYPROJECT }, test: (name, ...n) => [`tests/test_${name}.py`, py(name, ...n)], expected: ['not from the copy', 'not from the copy'],
+  'python-editable': {
+    needs: anyPython, setup: [`${anyPython} -m venv .venv`, `${python} -m pip install -q pytest -e .`], check: windows ? `${python} -m pytest -q` : '. .venv/bin/activate && pytest -q', code: ['src/adder/__init__.py', 'def add(a, b):\n    return a - b\n'],
+    files: { 'pyproject.toml': PYPROJECT }, test: (name, ...n) => [`tests/test_${name}.py`, py(name, ...n)],
   },
   'python-uv': {
-    needs: 'uv', setup: ['uv add -q --dev pytest', 'uv sync -q'], check: 'uv run -q pytest -q', code: ['src/adder/__init__.py', 'def add(a, b):\n    return a - b\n'],
+    needs: 'uv', setup: ['uv add -q --dev pytest', 'uv sync -q'], check: windows ? 'uv run -q python -m pytest -q' : 'uv run -q pytest -q', code: ['src/adder/__init__.py', 'def add(a, b):\n    return a - b\n'],
     files: { 'pyproject.toml': PYPROJECT }, test: (name, ...n) => [`tests/test_${name}.py`, py(name, ...n)],
   },
   go: {
@@ -82,7 +82,7 @@ const runs = (command) => spawnSync(command.includes(' ') ? command : `${command
 const put = (dir, files) => { for (const [path, text] of Object.entries(files)) { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), text); } };
 
 async function tryProject(name) {
-  const { needs, setup = [], check, code: [path, text], files = {}, test, expected = both } = PROJECTS[name];
+  const { needs, setup = [], check, code: [path, text], files = {}, test } = PROJECTS[name];
   if (!runs(needs)) return { name, line: 'not installed here' };
   const dir = join(root, name);
   const sh = (command) => execSync(command, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
@@ -101,14 +101,14 @@ async function tryProject(name) {
     seconds = Math.max(seconds, started ? (Date.now() - started) / 1000 : 0);
     const c = r.oldCode?.checks[0];
     found.push(r.verdict !== 'checks_passed' ? `${r.verdict} ${JSON.stringify(r.problems)}` : c ? c.why ?? c.outcome : r.oldCode?.reason);
-    if (found.at(-1) !== expected[found.length - 1] && c) for (const key of ['oldCode', 'without', 'control']) if (c[key]) console.log(`--- ${name} ${key} (exit ${c[key].exitCode})\n${readFileSync(c[key].log, 'utf8').slice(-1500)}`);
+    if (found.at(-1) !== EXPECTED[found.length - 1] && c) for (const key of ['oldCode', 'without', 'control']) if (c[key]) console.log(`--- ${name} ${key} (exit ${c[key].exitCode})\n${readFileSync(c[key].log, 'utf8').slice(-1500)}`);
     const changed = sh('git status --porcelain -uall').split('\n').filter(Boolean).map((line) => line.slice(3)).sort();
     if (JSON.stringify(changed) !== JSON.stringify([path, testPath].sort())) found.push(`THE REPO CHANGED: ${changed}`);
     sh('git checkout -q -- .');
     sh('git clean -fdq');
     rmSync(r.runDir, { recursive: true, force: true });
   }
-  return { name, ok: JSON.stringify(found) === JSON.stringify(expected), line: `good test: ${found[0]}; weak test: ${found.slice(1).join(' ')}; up to ${seconds.toFixed(0)} s more` };
+  return { name, ok: JSON.stringify(found) === JSON.stringify(EXPECTED), line: `good test: ${found[0]}; weak test: ${found.slice(1).join(' ')}; up to ${seconds.toFixed(0)} s more` };
 }
 
 const names = process.argv[2]?.split(',') ?? Object.keys(PROJECTS);

@@ -14,8 +14,7 @@ compatibility: Needs Node 20 or later, Git 2.31 or later, and the other agent in
 Another agent does the work. The tool in this folder starts it, compares the files before and after, runs the checks and prints one
 verdict. Never judge the job by what the agent says it did.
 
-`<skill>` below is the folder you read this file from, for example `.agents/skills/delegate-and-verify` or `.claude/skills/delegate-and-verify`, in
-the repo or in the home folder.
+`<skill>` below is the folder you read this file from, for example `.claude/skills/delegate-and-verify` in the repo or the home folder.
 
 ## 1. Write the task
 
@@ -27,7 +26,7 @@ task break in some shells. Save it in the system temp folder (`$env:TEMP` or `/t
 - what must stay as it is
 - facts from this conversation it cannot find in the repo
 
-One task per job. Find the project's real check commands first (package.json, Makefile, CI files, AGENTS.md). Strongest proof:
+One task per job. Find the project's real check commands first (package.json, Makefile, CI files). Strongest proof:
 write the failing test yourself first and watch it fail. Then delegate the fix with that test in `--check`, and without the test
 folder in `--allow`: if the agent changes the test, the job ends as `out_of_scope`.
 
@@ -45,8 +44,8 @@ node "<skill>/scripts/cli.mjs" run --to codex --brief <task file> --allow "src/b
   for the option that lets it edit without asking, and ask the user before you use it.
 - `--allow`: every file, folder or pattern it may change. Include the test files if it should write tests.
 - `--check`: a command that must exit 0. Give at least one, or the job can only end as `unverified`.
-- A question about the code: `--read-only`, without `--allow` and `--check`.
-- Time limit: `--timeout 30m` (default 60m). All options: `--help`.
+- `--tests-on-old-code`: for a bug fix when the agent writes the test. Do the new tests fail without the fix? Not for a refactor.
+- A question about the code: `--read-only`, without `--allow` and `--check`. Time limit: `--timeout 30m` (default 60m). More: `--help`.
 - Exit code 2: the agent did not start. A mistake in the command: correct it and run it again. A message about the repo (merge conflicts,
   another job): tell the user and change nothing.
 
@@ -69,7 +68,7 @@ says that another user owns the folder.
 
 | Verdict | What to do |
 |---|---|
-| `checks_passed` | Go to step 4. It does not mean the change is correct, and less so when every check passed before the job too. |
+| `checks_passed` | Go to step 4. It does not mean the change is correct. After "PASSES THERE TOO", no test shows the fix: ask for one that does (step 5). |
 | `unverified` | Nothing shows that it works. Do what the line below the verdict says, or run a check yourself, then step 4. |
 | `checks_failed` | Read the check log in the run folder, then step 5. |
 | `out_of_scope` | Files outside `--allow` changed, so the checks did not run. Look at each one. Not needed: a correction puts it back. Needed: ask the user, then give the longer `--allow` list in the correction. |
@@ -85,7 +84,7 @@ Read all of `patch.diff` in the run folder. It does not hold the work that was a
 earlier jobs: read their patches too. New ignored files, and files changed while the checks ran, are not in it: the output lists them.
 
 1. Start with "Look at these first": changed tests and check settings can make a check pass for the wrong reason.
-2. Compare it with the task: is anything missing, and is anything there that nobody asked for?
+2. Compare it with the task: what is missing, and what did nobody ask for?
 3. Look for made-up results, errors that are caught and hidden, and calls to functions that do not exist.
 
 If the user wants a second opinion on the job: `node "<skill>/scripts/cli.mjs" run --review <run folder> --to <agent>`, started like

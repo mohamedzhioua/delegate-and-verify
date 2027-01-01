@@ -88,6 +88,19 @@ describe('the new tests on the old code', { concurrency: 3 }, () => {
     }
   });
 
+  it('leads an editable install of Python into the copy', async () => {
+    // Like Python, this check finds the project through a path that is written in the installed packages.
+    const dir = project({ '.gitignore': '.venv/\n', 'all.cjs': `process.chdir(require('fs').readFileSync('.venv/lib/__editable__.x.pth', 'utf8')); ${RUNNER.replace("'./tests/'", "process.cwd() + '/tests/'")}` });
+    put(dir, { '.venv/lib/__editable__.x.pth': dir });
+    for (const [test, outcome] of [[GOOD, 'fails_without_change'], [WEAK, 'passes_without_change']]) {
+      const r = await tryIt(dir, [...FIX, ...test]);
+      assert.deepEqual(outcomes(r), [outcome], render(r));
+      assert.equal(readFileSync(join(dir, '.venv/lib/__editable__.x.pth'), 'utf8'), dir);
+      git(dir, 'checkout', '-q', '--', 'src');
+      rmSync(join(dir, 'tests/new.test.cjs'));
+    }
+  });
+
   it('does not touch the repo, and deletes no file behind a link that a check makes', async () => {
     const outside = folder();
     put(outside, { 'keep.txt': 'keep' });

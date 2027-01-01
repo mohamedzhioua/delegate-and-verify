@@ -1,7 +1,7 @@
 // Do the new tests fail without the change? They run on the files from before the job, in a copy outside the repo.
 // The copy can mislead in both directions, so each answer is checked once more before it is given.
 import { constants, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
-import { copyFile, mkdir, readdir, readlink, stat, symlink } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, readlink, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { changedEntries, checkOut, withEntries } from './snapshot.mjs';
 
@@ -9,6 +9,19 @@ const COPY_LIMIT_MS = 180_000;
 // What decides how the tests run, next to the settings that the report names.
 const PROJECT = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-(lock|workspace)\.yaml|yarn\.lock|bun\.lockb?|deno\.jsonc?|setup\.py|pytest\.ini|requirements[^/]*\.txt|uv\.lock|poetry\.lock|Pipfile(\.lock)?|go\.(mod|sum|work)|Cargo\.lock|Gemfile(\.lock)?|composer\.(json|lock)|pom\.xml|[^/]*\.(gradle|gradle\.kts|csproj|fsproj|vbproj|sln|slnx|props|targets))$/i;
 const PACKAGES = /(^|\/)(node_modules|\.venv|venv|vendor)\/$/; // installed packages: Git ignores them, and most tests need them
+// Text files of Python that hold the path of the project: an install in place (`pip install -e`, `uv sync`), and the programs of a virtual environment.
+// On Windows those programs are .exe files. They stay as they are and lead to the real project, which the second run then shows.
+const LEADS_TO_PROJECT = /\.pth$|(^|[\\/])__editable__[^\\/]*\.py$|(^|[\\/])\.?venv[\\/](bin|Scripts)[\\/][^\\/]+$/;
+
+// The path of the repo becomes the path of the copy, in each way that such a file may write it.
+async function leadToCopy(file, top, copy) {
+  const bytes = await readFile(file);
+  if (bytes.includes(0)) return; // a program
+  const old = bytes.toString('utf8');
+  let text = old;
+  for (const write of [(path) => path, (path) => path.replaceAll('\\', '\\\\'), (path) => path.replaceAll('\\', '/')]) text = text.replaceAll(write(resolve(top)), () => write(copy));
+  if (text !== old) await writeFile(file, text);
+}
 
 // A real copy, never a link to the folder of the user: a check may write there, and somebody may delete the copy.
 // A link inside the repo, such as a workspace package, leads to the same place inside the copy.
@@ -31,17 +44,22 @@ async function copyPackages(top, copy, folders, { signal, limitMs }) {
         if (isFolder === null) continue; // leads nowhere
         if (process.platform === 'win32' && !isFolder) await copyFile(from, to); // Windows may refuse links to files
         else await symlink(inside ? join(copy, way) : target, to, 'junction');
-      } else if (item.isFile()) await copyFile(from, to, constants.COPYFILE_FICLONE);
+      } else if (item.isFile()) {
+        await copyFile(from, to, constants.COPYFILE_FICLONE);
+        if (LEADS_TO_PROJECT.test(join(path, item.name))) await leadToCopy(to, top, copy);
+      }
     }
   };
   let working = 0;
+  let failure = null;
   await Promise.all(Array.from({ length: 16 }, async () => {
-    while (queue.length || working) {
+    while (!failure && (queue.length || working)) {
       if (!queue.length) { await new Promise((done) => setTimeout(done, 5)); continue; }
       working++;
-      try { await copyFolder(queue.pop()); } finally { working--; }
+      try { await copyFolder(queue.pop()); } catch (error) { failure ??= error; } finally { working--; }
     }
   }));
+  if (failure) throw failure; // only now, when nobody writes to the copy any more
 }
 
 // On Windows a program can hold a folder for a moment after it has ended.
