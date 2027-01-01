@@ -31,7 +31,7 @@ function findGit() {
   }
 }
 
-function git(cwd, args, { env, allowFail = false, stdoutFd, input, encoding } = {}) {
+export function git(cwd, args, { env, allowFail = false, stdoutFd, input, encoding } = {}) {
   return new Promise((resolve, reject) => {
     const program = findGit();
     const child = spawn(program.file, [...program.args, '-C', cwd, '--no-optional-locks', '-c', 'core.fsmonitor=false', ...args], {
@@ -258,6 +258,10 @@ export async function ignoredState(repo) {
   return state;
 }
 
+// Files the user told Git to stop watching (assume-unchanged, skip-worktree) are skipped by `git add` too.
+const unwatched = (flags) => splitZ(flags).filter((l) => /^[a-zS] /.test(l)).map((l) => l.slice(2));
+export const unwatchedFiles = async (repo) => unwatched(await git(repo.top, ['ls-files', '-v', '-z']));
+
 export async function compare(repo, runDir, before, after, allow) {
   const env = objectEnv(repo, runDir);
   const savePatch = async () => {
@@ -277,9 +281,7 @@ export async function compare(repo, runDir, before, after, allow) {
   ]);
   const outOfScope = (outside ?? (allow ? files : [])).map((f) => f.path);
   const links = splitZ(tree).filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1));
-  // Files the user told Git to stop watching (assume-unchanged, skip-worktree) are skipped by `git add` too.
-  const unwatched = splitZ(flags).filter((l) => /^[a-zS] /.test(l)).map((l) => l.slice(2));
-  return { files, outOfScope, notInspected: [...links, ...unwatched] };
+  return { files, outOfScope, notInspected: [...links, ...unwatched(flags)] };
 }
 
 function hashFile(path) {

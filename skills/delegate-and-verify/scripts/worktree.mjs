@@ -1,0 +1,90 @@
+// --worktree: the whole job runs in its own copy of the project, so edits that you or another agent make meanwhile are not taken for its work.
+// It is no `git worktree`, which would write into the user's .git: it is a Git repo of its own in the run folder that only reads the user's objects.
+// Uncommitted and new files are in it. Files that Git ignores are not, except installed packages and what the user names.
+import { copyFileSync, constants, existsSync, lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path';
+import { copyPackages, isInside, packagesOf } from './copy.mjs';
+import { UsageError, checkOut, git, ignoredFiles, takeSnapshot, unwatchedFiles } from './snapshot.mjs';
+
+// Local settings that decide what a file looks like. All others stay behind: one could start a program, or push to a server.
+const SETTINGS_TO_TAKE = ['core.autocrlf', 'core.eol', 'core.safecrlf', 'core.fileMode', 'core.symlinks', 'core.ignoreCase', 'core.precomposeUnicode', 'core.excludesFile', 'core.attributesFile'];
+
+const ask = async (top, args) => (await git(top, args, { allowFail: true })).trim();
+
+async function refuseWhatIsLost(repo) {
+  const links = (await git(repo.top, ['ls-files', '-s', '-z'])).split('\0').filter((line) => line.startsWith('160000 '));
+  if (links.length) throw new UsageError(`--worktree does not copy submodules or nested repos yet, and this repo has ${links.length}: ${links[0].slice(links[0].indexOf('\t') + 1)}. Run the job without it.`);
+  const settings = (await git(repo.top, ['config', '-z', '--get-regexp', '^filter\\..*\\.(smudge|process)$'], { allowFail: true })).split('\0').filter(Boolean);
+  for (const setting of settings) {
+    const [name, program = ''] = setting.split('\n');
+    const filter = name.slice('filter.'.length, name.lastIndexOf('.'));
+    if (!program.trim() || program.trim() === 'cat' || !/^[\w.-]+$/.test(filter)) continue;
+    const [file] = (await git(repo.top, ['ls-files', '-z', '--', `:(top,attr:filter=${filter})`], { allowFail: true })).split('\0');
+    if (file) throw new UsageError(`--worktree does not handle files with a Git filter (${filter}, such as Git LFS) yet, and ${file} has one. Run the job without it.`);
+  }
+}
+
+export async function makeWorktree({ repo, runDir, bring = [], signal, log, limitMs }) {
+  const { top } = repo;
+  await refuseWhatIsLost(repo);
+  const wanted = bring.map((text) => (isAbsolute(text) ? relative(top, text) : text).replaceAll('\\', '/').replace(/^(\.\/)+|\/+$/g, ''));
+  for (const [i, path] of wanted.entries()) {
+    if (!path || path.split('/').includes('..') || !existsSync(join(top, path))) throw new UsageError(`--bring "${bring[i]}" is no file or folder in the repo. Write it from the root of the repo.`);
+    if (lstatSync(join(top, path)).isSymbolicLink()) throw new UsageError(`--bring "${bring[i]}" is a link, and a link could lead the agent out of the copy.`);
+  }
+  const folder = join(runDir, 'worktree', basename(top)); // the same name: Docker Compose and others name things after the folder
+  try {
+    log(`Making a copy of the project for this job: ${folder}`);
+    const tree = await takeSnapshot(repo, runDir, 'start');
+    const [format, branch, commit] = await Promise.all([ask(top, ['rev-parse', '--show-object-format']), ask(top, ['symbolic-ref', '--quiet', '--short', 'HEAD']), ask(top, ['rev-parse', '--verify', '--quiet', 'HEAD'])]);
+    mkdirSync(folder, { recursive: true });
+    await git(folder, ['init', '-q', '--template=', ...(format === 'sha256' ? ['--object-format=sha256'] : []), '-b', branch || 'main']);
+    for (const name of ['objects/info', 'info']) mkdirSync(join(folder, '.git', name), { recursive: true });
+    writeFileSync(join(folder, '.git/objects/info/alternates'), `${repo.objects}\n`);
+    for (const name of ['shallow', 'info/exclude', 'info/attributes']) if (existsSync(join(repo.commonDir, name))) copyFileSync(join(repo.commonDir, name), join(folder, '.git', name));
+    const refs = (await git(top, ['for-each-ref', '--format=%(if)%(symref)%(then)%(else)create %(refname) %(objectname)%(end)', 'refs/heads', 'refs/tags', 'refs/remotes'])).split(/\r?\n/).filter(Boolean);
+    if (refs.length) await git(folder, ['update-ref', '--stdin'], { input: `${refs.join('\n')}\n` });
+    if (commit && !branch) await git(folder, ['update-ref', '--no-deref', 'HEAD', commit]);
+    for (const name of SETTINGS_TO_TAKE) {
+      const value = await ask(top, ['config', '--get', name]);
+      if (value) await git(folder, ['config', name, value]);
+    }
+    await git(folder, ['config', 'gc.auto', '0']);
+    if (process.platform === 'win32') await git(folder, ['config', 'core.longpaths', 'true']); // this folder lies deeper than the user's
+    if (commit) await git(folder, ['read-tree', 'HEAD']);
+    await checkOut(repo, runDir, tree, folder);
+    await git(folder, ['update-index', '-q', '--refresh'], { allowFail: true }); // else every later snapshot reads every file. It fails when files differ, and that is fine
+
+    const packages = await packagesOf(repo);
+    const folders = [...new Set([...packages, ...wanted.filter((path) => lstatSync(join(top, path)).isDirectory())])];
+    if (folders.length) log(`Copying ${folders.join(', ')}. That can take some minutes`);
+    await copyPackages(top, folder, folders, { signal, limitMs });
+    for (const path of wanted) {
+      if (folders.includes(path) || existsSync(join(folder, path))) continue;
+      mkdirSync(dirname(join(folder, path)), { recursive: true });
+      copyFileSync(join(top, path), join(folder, path), constants.COPYFILE_EXCL);
+    }
+    const there = new Set([...folders, ...wanted]);
+    const missing = (await ignoredFiles(repo)).filter((path) => !there.has(path.replace(/\/$/, '')));
+    return { folder, top, brought: wanted, missing, unwatched: await unwatchedFiles(repo) };
+  } catch (error) {
+    rmSync(join(runDir, 'worktree'), { recursive: true, force: true });
+    throw error instanceof UsageError ? error : new UsageError(`The copy for --worktree could not be made: ${error.message}`);
+  }
+}
+
+// An activated virtual environment, PATH or PYTHONPATH can lead a check back to the real folder. Here they lead to the copy.
+export function leadEnv(env, { top, folder }) {
+  if (isInside(top, homedir())) return env; // a repo of the whole home folder: the agent needs its real settings
+  const lead = (part) => (isAbsolute(part) && isInside(top, part) ? join(folder, relative(top, part)) : part);
+  return Object.fromEntries(Object.entries(env).map(([name, value]) => [name, value.split(delimiter).map(lead).join(delimiter)]));
+}
+
+// Does the patch still fit the folder of the user? Null when it does, else the words of Git.
+export async function whyItDoesNotFit(top, patch) {
+  try {
+    await git(top, ['apply', '--check', '--whitespace=nowarn', patch]);
+    return null;
+  } catch (error) { return error.message; }
+}

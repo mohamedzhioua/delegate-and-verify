@@ -10,6 +10,7 @@ import { MOST_RUNS, notTried, testTheTests } from './test-the-tests.mjs';
 import { judgeReports, readReports, seenReports } from './test-report.mjs';
 import { CannotStart, NotFound, findProgram, watch } from './process.mjs';
 import { countTestsIn, fewerTests } from './counts.mjs';
+import { leadEnv, makeWorktree, whyItDoesNotFit } from './worktree.mjs';
 
 export const SCHEMA = 'delegate-and-verify/1';
 const MARKER = 'DELEGATE_AND_VERIFY_RUN';
@@ -19,7 +20,7 @@ const HOME = join(tmpdir(), `delegate-and-verify${process.getuid ? `-${process.g
 // Worst first. The verdict is the first one that applies; `problems` lists them all.
 const ORDER = ['not_started', 'stopped', 'timed_out', 'stalled', 'agent_failed', 'out_of_scope', 'git_state_changed', 'no_change', 'incomplete', 'checks_failed', 'unverified'];
 
-const proves = (allow, mustChange) => `Proves: what changed, ${allow ? 'that it is inside --allow, ' : ''}${mustChange ? 'that each --must-change file changed (not that it changed enough), ' : ''}that your checks exit 0.${allow ? '' : ' Scope was not limited (no --allow).'} Does not prove the change is correct. Read patch.diff.`;
+const proves = (allow, mustChange, inCopy) => `Proves: what changed, ${allow ? 'that it is inside --allow, ' : ''}${mustChange ? 'that each --must-change file changed (not that it changed enough), ' : ''}that your checks exit 0${inCopy ? ' in the copy (not in your folder)' : ''}.${allow ? '' : ' Scope was not limited (no --allow).'} Does not prove the change is correct. Read patch.diff.`;
 export const PROVES = proves(true, false);
 const GREEN_BEFORE = 'Every check passed before the job too, so on their own they do not show that this change works. Look in the patch for a test that fails without it.';
 const AFTER_OLD_CODE = {
@@ -124,19 +125,19 @@ function lock(top, longestMs) {
       try { owner = JSON.parse(read()); } catch { /* cut off by a crash */ }
       let alive = false;
       try { alive = owner.until > Date.now() && process.kill(owner.pid, 0); } catch (e) { alive = e.code === 'EPERM'; }
-      if (alive) throw new UsageError(`Another job is running in this repo (process ${owner.pid}). Wait for it, or use a separate worktree. If no job is running, delete ${file}`);
+      if (alive) throw new UsageError(`Another job is running in this repo (process ${owner.pid}). Wait for it, or use --worktree. If no job is running, delete ${file}`);
       rmSync(file, { force: true });
     }
   }
   throw new UsageError('Could not lock this repo for the job.');
 }
 
-async function runCheck(command, { cwd, logPath, timeoutMs, signal, env = {} }) {
+async function runCheck(command, { cwd, logPath, timeoutMs, signal, env }) {
   const log = createWriteStream(logPath);
   let lineCount = 0;
   let end = Buffer.alloc(0);
   const count = (chunk) => { log.write(chunk); end = Buffer.concat([end, chunk]).subarray(-16 * 1024); for (const byte of chunk) if (byte === 10) lineCount++; };
-  const r = await watch({ file: command, shell: true, cwd, env: { ...cleanEnv(), ...env }, timeoutMs, onOut: count, onErr: count, signal });
+  const r = await watch({ file: command, shell: true, cwd, env, timeoutMs, onOut: count, onErr: count, signal });
   await new Promise((done) => log.end(done));
   const exitCode = r.ended === 'exit' ? r.exitCode : null;
   return { exitCode, ended: r.ended, seconds: r.seconds, outputLines: lineCount, tests: countTestsIn(logPath), lastLines: exitCode === 0 ? null : tail(withoutStack(stripVTControlCharacters(end.toString()))), log: logPath };
@@ -179,9 +180,9 @@ const tail = (text, count = 20) => text.trimEnd().split(/\r?\n/).slice(-count).j
 
 export async function runJob(options) {
   const {
-    adapter, brief, cwd = process.cwd(), allow: allowInput = null, checks = [], readOnly = false, baseline = true, withFooter = true,
+    adapter, brief, cwd: startedIn = process.cwd(), allow: allowInput = null, checks = [], readOnly = false, baseline = true, withFooter = true,
     keptLimit = 50 * 1024 * 1024, timeoutMs = 60 * 60_000, silenceMs = adapter.plainText ? 0 : 10 * 60_000, checkTimeoutMs = 15 * 60_000, lingerMs,
-    model, effort, session = null, earlier = null, reviews = null, mustChange: mustChangeInput = null, testReports = [], testTests = false, copyLimitMs = COPY_LIMIT_MS, partsLimitMs, out, signal, log = () => {},
+    model, effort, session = null, earlier = null, reviews = null, mustChange: mustChangeInput = null, testReports = [], testTests = false, worktree = false, bring = [], copyLimitMs = COPY_LIMIT_MS, partsLimitMs, out, signal, log = () => {},
   } = options;
 
   if (process.env[MARKER]) throw new UsageError('This is already inside a delegated job. A delegated agent may not delegate again.');
@@ -191,8 +192,10 @@ export async function runJob(options) {
   if (testReports.length && (readOnly || !baseline || !checks.length)) throw new UsageError('--test-report compares what your checks write before and after the job, so it needs at least one --check, and it does not go with --read-only, --review or --no-baseline.');
   if (readOnly && mustChangeInput?.length) throw new UsageError('--read-only allows no change, so --must-change does not apply.');
   checkKnown(adapter, { readOnly, model, effort });
+  if (bring.length && !worktree) throw new UsageError('--bring names files for the copy of --worktree, so it needs --worktree.');
   if (checks.some((c) => !c.trim())) throw new UsageError('A --check is empty, so it would prove nothing.');
-  const repo = await openRepo(cwd);
+  let cwd = startedIn;
+  let repo = await openRepo(cwd);
   const allow = readOnly ? [] : allowInput?.length ? allowInput.map((text) => toPattern(text)) : null;
   const mustChange = mustChangeInput?.length ? mustChangeInput.map((text) => toPattern(text, '--must-change')) : null;
   const mayNot = mustChange && allow ? await mustButMayNot(repo, mustChange, allow) : [];
@@ -200,18 +203,30 @@ export async function runJob(options) {
   checkOutside(out, repo.top);
   for (const other of [reviews, earlier?.folder]) if (other && out && isInside(out, other)) throw new UsageError('--out must not be inside the folder of the job that is reviewed or continued.');
   if (earlier && isInside(earlier.folder, repo.top)) throw new UsageError(`${earlier.folder} is inside the repo, and a note has to be written there. Move that folder out of the repo first.`);
-  const { isMine, unlock } = lock(repo.top, timeoutMs + (testTests ? 2 + MOST_RUNS : 2) * checks.length * checkTimeoutMs + (testTests ? copyLimitMs : 0) + 10 * 60_000);
+  // `worktree` is true for a new copy, or what an earlier job of this task says about its copy, which is then the repo here.
+  let copy = typeof worktree === 'object' ? worktree : null;
   let runDir;
+  if (worktree === true) {
+    runDir = makeRunDir(out);
+    const place = relative(realPath(repo.top), realPath(cwd));
+    const made = await makeWorktree({ repo, runDir, bring, signal, log, limitMs: copyLimitMs });
+    copy = { ...made, from: cwd, top: repo.top };
+    cwd = join(made.folder, place);
+    mkdirSync(cwd, { recursive: true });
+    repo = await openRepo(cwd);
+  }
+  const baseEnv = () => (copy ? leadEnv(cleanEnv(), copy) : cleanEnv());
+  const { isMine, unlock } = lock(repo.top, timeoutMs + (testTests ? 2 + MOST_RUNS : 2) * checks.length * checkTimeoutMs + (testTests ? copyLimitMs : 0) + 10 * 60_000);
   let keep = false;
   try {
-    runDir = makeRunDir(out);
+    runDir ??= makeRunDir(out);
     const result = await job();
     keep = Boolean(result.task.start);
     return result;
   } finally {
     unlock();
     if (runDir && !keep) rmSync(join(runDir, 'objects'), { recursive: true, force: true });
-    for (const name of ['tree', 'before', 'after', 'final']) if (runDir) rmSync(join(runDir, `index-${name}`), { force: true });
+    for (const name of ['start', 'tree', 'before', 'after', 'final']) if (runDir) rmSync(join(runDir, `index-${name}`), { force: true });
   }
 
   async function job() {
@@ -226,7 +241,7 @@ export async function runJob(options) {
     const result = {
       schema: SCHEMA, verdict: null, problems, startedAt: new Date().toISOString(), seconds: 0,
       agent: { id: adapter.id, name: adapter.name, model: model ?? null, effort: effort ?? null, session: null, pid: null, exitCode: null, ended: null, seconds: 0, usage: null },
-      scope: allow, readOnly, folder: cwd, continues: session, continuesRun: earlier?.folder ?? null, reviews, notes: [], files: [], changedNow: null, mustChange: null, testReport: null, testTheTests: null, outOfScope: [], notInspected: [], newIgnored: [], changedIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
+      scope: allow, readOnly, folder: cwd, worktree: copy, continues: session, continuesRun: earlier?.folder ?? null, reviews, notes: [], files: [], changedNow: null, mustChange: null, testReport: null, testTheTests: null, outOfScope: [], notInspected: [], newIgnored: [], changedIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
       // What a correction or a review needs. It is written after the agent ended, so the agent could not change it.
       task: {
         text: earlier?.text ? `${earlier.text}\n\nMessage ${earlier.jobs + 1} to the same agent:\n\n${brief.trimEnd()}` : brief.trimEnd(),
@@ -238,7 +253,7 @@ export async function runJob(options) {
     const { task } = result;
     const startedAt = Date.now();
     let compared = false;
-    const reportPaths = testReports.map((path) => resolve(cwd, path));
+    const reportPaths = testReports.map((path) => resolve(cwd, copy && isAbsolute(path) && isInside(path, copy.top) ? join(copy.folder, relative(realPath(copy.top), realPath(path))) : path));
     for (const path of reportPaths) if (isInside(path, repo.top) && !await isIgnored(repo, path)) log(`Git does not ignore ${path}. If the agent runs the tests itself, that report counts as a changed file`);
     let reportBefore = null;
     const list = join(runDir, 'tests-before.json');
@@ -247,7 +262,7 @@ export async function runJob(options) {
       const seen = seenReports(reportPaths);
       for (const [i, check] of result.checks.entries()) {
         log(`Check ${when} the job: ${check.command}`);
-        each(check, await runCheck(check.command, { cwd, logPath: join(runDir, `check-${i + 1}-${when}.log`), timeoutMs: checkTimeoutMs, signal }));
+        each(check, await runCheck(check.command, { cwd, logPath: join(runDir, `check-${i + 1}-${when}.log`), timeoutMs: checkTimeoutMs, signal, env: baseEnv() }));
         if (signal?.aborted) return null;
       }
       return reportPaths.length && result.checks.every((c) => c[when].ended === 'exit') ? readReports(reportPaths, seen) : null;
@@ -262,7 +277,7 @@ export async function runJob(options) {
       result.seconds = Math.round((Date.now() - startedAt) / 100) / 10;
       result.verdict = ORDER.find((code) => problems.some((p) => p.code === code)) ?? (readOnly ? 'answered' : 'checks_passed');
       const greenBefore = result.checks.length && result.checks.every((c) => c.before?.exitCode === 0);
-      result.meaning = result.verdict === 'checks_passed' ? `${proves(allow, mustChange)}${greenBefore ? `\n${AFTER_OLD_CODE[result.testTheTests?.oldCode?.outcome] ?? GREEN_BEFORE}` : ''}` : null;
+      result.meaning = result.verdict === 'checks_passed' ? `${proves(allow, mustChange, copy)}${greenBefore ? `\n${AFTER_OLD_CODE[result.testTheTests?.oldCode?.outcome] ?? GREEN_BEFORE}` : ''}` : null;
       if (task.start && !(result.agent.session && adapter.canContinue && sizeOf(join(runDir, 'objects')) <= keptLimit)) task.start = null;
       writeFileSync(`${paths.result}.tmp`, `${JSON.stringify(result, null, 2)}\n`);
       renameSync(`${paths.result}.tmp`, paths.result); // the file exists only when it is complete
@@ -327,7 +342,7 @@ export async function runJob(options) {
     let errors = '';
     const events = createWriteStream(paths.events);
     const stderr = createWriteStream(paths.stderr);
-    const env = { ...cleanEnv(), [MARKER]: '1' };
+    const env = { ...baseEnv(), [MARKER]: '1' };
     for (const name of adapter.dropEnv ?? []) delete env[name];
     const start = { readOnly, model, effort, session, task: text, briefPath: paths.brief, runDir };
     if (adapter.docs) log(notRunByUs(adapter, start));
@@ -387,6 +402,7 @@ export async function runJob(options) {
       result.newIgnored = [...ignoredAfter.keys()].filter((path) => !ignoredBefore.has(path) || earlier?.newIgnored.includes(path));
       result.changedIgnored = [...ignoredBefore].filter(([path, state]) => !result.newIgnored.includes(path) && (ignoredAfter.get(path) !== state || earlier?.changedIgnored.includes(path))).map(([path]) => path);
       result.lookAtFirst = lookAtFirst(result.files);
+      if (copy && result.files.length) result.doesNotFit = await whyItDoesNotFit(copy.top, paths.patch);
       const from = whole ? task.start : before;
       const edited = result.files.filter((f) => f.change === 'modified' && isTest(f.path)).map((f) => f.path).slice(0, 40);
       for (const [path, { gone, added }] of await goneLines(repo, runDir, from, after, edited)) {
@@ -444,14 +460,16 @@ export async function runJob(options) {
       problem('unverified', `The state of the repo after the checks could not be read: ${error.message}`);
     }
 
-    // Last, when the verdict is settled. Nothing here can change it.
+    // Nothing after this line can change the verdict.
     if (testTests && !problems.length) {
       result.testTheTests = earlier && !task.joined ? notTried('this correction is judged alone') : await testTheTests({
         repo, runDir, place: relative(realPath(repo.top), realPath(cwd)), start: task.start, after, checks: result.checks, isTest, isSetting, signal, log, limitMs: copyLimitMs, partsMs: partsLimitMs,
         reports: reportPaths.filter((path) => isInside(path, repo.top)).map((path) => relative(realPath(cwd), realPath(path))), newTests: result.testReport?.reason === null ? result.testReport.added : null,
-        run: (command, name, folder) => runCheck(command, { cwd: folder, logPath: join(runDir, `check-${name}.log`), timeoutMs: checkTimeoutMs, signal, env: { GIT_CEILING_DIRECTORIES: runDir } }),
+        run: (command, name, folder) => runCheck(command, { cwd: folder, logPath: join(runDir, `check-${name}.log`), timeoutMs: checkTimeoutMs, signal, env: { ...leadEnv(baseEnv(), { top: repo.top, folder: join(runDir, 'trial') }), GIT_CEILING_DIRECTORIES: runDir } }),
       });
     }
+    const trusted = result.checks.some((c) => c.state === 'failed before, passes now') || result.testTheTests?.parts?.reason === null || ['fails', 'passes'].includes(result.testTheTests?.oldCode?.outcome);
+    if (copy && !problems.length && !trusted) result.notes.push('Nothing here shows that your checks read the files of the copy, and not those of your folder.');
     return finish();
   }
 }

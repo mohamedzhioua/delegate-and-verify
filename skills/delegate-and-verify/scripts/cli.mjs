@@ -55,6 +55,9 @@ ${notRunNames()}
                          on the new code, and the change with one part taken back at a time (at most 10). It never changes the verdict.
                          It copies the installed packages and can run every check 14 more times. What a check does outside its folder
                          (a database, an install) happens again too
+  --worktree             do the whole job in a copy of the project in the run folder, with your uncommitted files and the installed packages.
+                         Your folder stays as it is, so you can go on working, or start a second job. The patch is taken over with git apply
+  --bring <path>         with --worktree: also copy this file or folder that Git ignores, such as .env; repeat for more
   --no-baseline          do not run the checks before the job
   --model, --effort      passed to the agent (refused when we know no option for it)
   --out <folder>         where to save the run (default: a new temporary folder)
@@ -71,7 +74,7 @@ Verdicts (exit code): checks_passed, answered (0); unverified (3);
 const OPTIONS = {
   to: { type: 'string' }, brief: { type: 'string' }, allow: { type: 'string', multiple: true }, check: { type: 'string', multiple: true },
   'read-only': { type: 'boolean' }, cd: { type: 'string' }, timeout: { type: 'string' }, silence: { type: 'string' }, 'check-timeout': { type: 'string' },
-  'no-baseline': { type: 'boolean' }, 'must-change': { type: 'string', multiple: true }, 'test-report': { type: 'string', multiple: true }, 'test-the-tests': { type: 'boolean' }, model: { type: 'string' }, effort: { type: 'string' }, out: { type: 'string' }, name: { type: 'string' },
+  'no-baseline': { type: 'boolean' }, 'must-change': { type: 'string', multiple: true }, 'test-report': { type: 'string', multiple: true }, 'test-the-tests': { type: 'boolean' }, worktree: { type: 'boolean' }, bring: { type: 'string', multiple: true }, model: { type: 'string' }, effort: { type: 'string' }, out: { type: 'string' }, name: { type: 'string' },
   continue: { type: 'string' }, review: { type: 'string' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
 };
 
@@ -104,6 +107,8 @@ function readSession(folder, v, cwd) {
   if (typeof session !== 'string' || !/^\w[\w-]*$/.test(session)) throw new UsageError('That job has no session to continue. Start a new job.');
   checkFolder(old, cwd, 'Continue');
   const earlier = readEarlier(old, folder);
+  if (v.worktree && !old.worktree) throw new UsageError('That job ran in your folder, and --continue goes on there, so --worktree does not apply.');
+  if (v.bring) throw new UsageError('--bring is only for the first job of a --worktree.');
   const readOnly = v['read-only'] ?? (!v.allow && !v.check && earlier.onlyQuestions);
   const known = { model: old.agent.model, effort: old.agent.effort, ...(readOnly ? {} : { allow: earlier.scope, 'must-change': earlier.mustChange, check: earlier.checks.map((c) => c.command), ...(v['no-baseline'] ? {} : { 'test-report': earlier.testReports }) }) };
   const taken = Object.entries(known).filter(([name, value]) => v[name] === undefined && value?.length);
@@ -111,7 +116,7 @@ function readSession(folder, v, cwd) {
   const again = !readOnly && earlier.testTheTests && !v['test-the-tests'];
   if (again) words.push('--test-the-tests');
   if (readOnly && !v['read-only']) words.push('--read-only (give --allow or --check for a job that may change files)');
-  return { to: id, session, earlier, readOnly, ...v, ...Object.fromEntries(taken), testTests: again || v['test-the-tests'], takenOver: words.length ? `Taken over from ${folder}: ${words.join(' ')}` : null };
+  return { to: id, session, earlier, readOnly, folder: old.folder, copy: old.worktree ?? false, ...v, ...Object.fromEntries(taken), testTests: again || v['test-the-tests'], takenOver: words.length ? `Taken over from ${folder}: ${words.join(' ')}` : null };
 }
 
 function readStdin() {
@@ -196,6 +201,12 @@ export function render(r) {
   const out = [`Verdict: ${r.verdict}`];
   for (const p of r.problems) out.push(`  - ${p.message}`);
   for (const note of r.notes) out.push(`  Note: ${note}`);
+  if (r.worktree) {
+    out.push('', `The job ran in a copy: ${r.worktree.folder}`, '  Your folder was not changed.');
+    if (r.worktree.brought.length) out.push(`  Brought into the copy: ${some(r.worktree.brought, 10)}`);
+    if (r.worktree.missing.length) out.push(`  Not in the copy, because Git ignores them (--bring <path> copies one): ${some(r.worktree.missing, 10)}`);
+    if (r.worktree.unwatched.length) out.push(`  In the copy as Git knows them, without your edits, because you told Git to stop watching them: ${some(r.worktree.unwatched, 10)}`);
+  }
   if (r.verdict === 'answered') out.push('', readFileSync(r.paths.report, 'utf8').trim());
   if (r.files.length) {
     out.push('', `Changed ${r.files.length} file(s)${r.changedNow ? ' since before the first job' : ''}${r.readOnly ? '' : r.scope ? `, allowed: ${r.scope.join(', ')}` : ', scope: not limited (no --allow)'}`);
@@ -232,6 +243,10 @@ export function render(r) {
   if (r.notInspected.length) out.push('', `Not inspected (submodules, nested repos, or files Git was told to stop watching): ${r.notInspected.join(', ')}`);
   if (r.lastLines) out.push('', 'Last lines from the agent', ...r.lastLines.split('\n').map((l) => `  ${l}`));
   if (r.meaning) out.push('', r.meaning);
+  if (r.worktree && r.files.length) {
+    out.push('', 'The change is only in the copy. To take it over into your folder:', `  git -C "${r.worktree.top}" apply "${r.paths.patch}"`, r.doesNotFit ? `  IT DOES NOT FIT your folder as it is now: ${r.doesNotFit}` : '  It fits your folder as it is now.');
+    out.push(`  The copy stays for --continue and --review, in ${/[\\/]delegate-and-verify(-\d+)?[\\/]/.test(r.worktree.folder) ? 'the temporary folder of this computer' : 'the folder of --out'}. Delete the run folder when you need neither.`);
+  }
   out.push('', `Saved in ${r.runDir}`);
   return plain(out.join('\n'));
 }
@@ -299,7 +314,7 @@ async function main(argv) {
   if (old?.takenOver) log(plain(old.takenOver));
   const time = (key) => (v[key] === undefined ? undefined : parseTime(v[key], `--${key}`));
   const result = await runJob({
-    ...shared, brief, cwd, session: old?.session, earlier: old?.earlier, reviews: review?.folder, allow: (old ?? v).allow, checks: (old ?? v).check, readOnly: review ? true : old ? old.readOnly : v['read-only'], baseline: !v['no-baseline'], mustChange: (old ?? v)['must-change'], testReports: (old ?? v)['test-report'], testTests: old ? old.testTests : v['test-the-tests'],
+    ...shared, brief, cwd: old?.copy ? old.folder : review?.cwd ?? cwd, worktree: (old ? old.copy : review?.worktree) || Boolean(v.worktree), bring: v.bring, session: old?.session, earlier: old?.earlier, reviews: review?.folder, allow: (old ?? v).allow, checks: (old ?? v).check, readOnly: review ? true : old ? old.readOnly : v['read-only'], baseline: !v['no-baseline'], mustChange: (old ?? v)['must-change'], testReports: (old ?? v)['test-report'], testTests: old ? old.testTests : v['test-the-tests'],
     timeoutMs: time('timeout'), silenceMs: time('silence'), checkTimeoutMs: time('check-timeout'), out: v.out,
   });
   if (review) console.log(plain(`Review of ${review.folder}: written by ${review.writer}, verdict ${review.verdict}, reviewed by ${adapter.name}`).replaceAll('\n', ' '));
