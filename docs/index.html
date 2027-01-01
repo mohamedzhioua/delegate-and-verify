@@ -200,6 +200,15 @@ Last lines from the agent
       </div>
     </section>
 
+    <section aria-labelledby="green-title">
+      <h2 id="green-title">When green is not enough</h2>
+      <div class="grid">
+        <div><h3>Are the tests any good?</h3><p>It runs the new tests on the old code, and takes the change back one part at a time. If everything stays green, no test shows the fix. <a href="https://github.com/mohamedzhioua/delegate-and-verify#are-the-tests-any-good">See a real output</a>.</p></div>
+        <div><h3>Is a test lost?</h3><p>Skip the test that fails, add one that always passes, and the number stays the same. It compares the tests <a href="https://github.com/mohamedzhioua/delegate-and-verify#which-tests-are-lost">by name</a>.</p></div>
+        <div><h3>Is only a part done?</h3><p>The agent should update 10 files and updates 7. Name the files that must change, and the verdict is <a href="https://github.com/mohamedzhioua/delegate-and-verify#is-the-work-only-partly-done"><code>incomplete</code></a>.</p></div>
+      </div>
+    </section>
+
     <section id="tested" aria-labelledby="tested-title">
       <h2 id="tested-title">Tested with real agents</h2>
       <p class="note">One run of five small real jobs for each agent: fix a bug, answer a question, catch a change outside the allowed files, catch a job that did nothing, and stop a job that takes too long.</p>
@@ -221,7 +230,7 @@ Last lines from the agent
       <div class="grid">
         <div><h3>It does not prove the code is right</h3><p><code>checks_passed</code> means that the agent changed files, none outside your list, and your checks exit 0. Read the patch.</p></div>
         <div><h3>It does not stop an attacker</h3><p>It catches an agent that is wrong. Your checks run the agent's code as you, so use a container for work you do not trust.</p></div>
-        <div><h3>It does not see everything</h3><p>Files outside the repo and changes in files that Git already ignored are not seen. The <a href="https://github.com/mohamedzhioua/delegate-and-verify#limits">README</a> lists every case we know.</p></div>
+        <div><h3>It does not see everything</h3><p>Files outside the repo and changes inside folders that Git ignores are not seen. The <a href="https://github.com/mohamedzhioua/delegate-and-verify#limits">README</a> lists every case we know.</p></div>
       </div>
     </section>
 
