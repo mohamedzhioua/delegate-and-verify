@@ -27,8 +27,8 @@ async function refuseWhatIsLost(repo) {
 
 // `.venv\\Scripts\\pytest.exe` holds the path of the folder in which it was installed, so in the copy it would still test the files of the user.
 // That could be green for the wrong reason. `python -m pytest` does the same and stays in the copy.
-export function refuseLeadBack(programs, checks, env, top) {
-  const active = Boolean(env.VIRTUAL_ENV) && isInside(top, env.VIRTUAL_ENV);
+export function refuseLeadBack(programs, checks, env, names) {
+  const active = Boolean(env.VIRTUAL_ENV) && names.some((name) => isInside(name, env.VIRTUAL_ENV));
   for (const program of programs) {
     const name = basename(program.replaceAll('\\', '/')).replace(/\.exe$/i, '');
     const start = new RegExp(`(?:^|[&|;(])\\s*(uv\\s+run\\s+(?:-\\S+\\s+)*)?["']?([^\\s"'&|;]*[\\\\/])?${name.replace(/[^\w-]/g, '\\$&')}(?:\\.exe)?["']?(?=\\s|$)`, 'i');
@@ -45,8 +45,8 @@ export async function makeWorktree({ repo, runDir, bring = [], checks = [], sign
   const wanted = bring.map((text) => (isAbsolute(text) ? relative(top, text) : text).replaceAll('\\', '/').replace(/^(\.\/)+|\/+$/g, ''));
   for (const [i, path] of wanted.entries()) {
     const parts = path.split('/');
-    if (!path || parts.includes('..') || parts.includes('.') || !existsSync(join(top, path))) throw new UsageError(`--bring "${bring[i]}" is no file or folder in the repo. Write each one from the root of the repo, such as --bring .env.`);
     if (/^(\.git|git~\d+)$/i.test(parts[0])) throw new UsageError('--bring does not take .git: the copy has a Git repo of its own, without your remotes, hooks and sign-ins.');
+    if (!path || parts.includes('..') || parts.includes('.') || !existsSync(join(top, path))) throw new UsageError(`--bring "${bring[i]}" is no file or folder in the repo. Write each one from the root of the repo, such as --bring .env.`);
     if (parts.some((_, n) => lstatSync(join(top, ...parts.slice(0, n + 1))).isSymbolicLink())) throw new UsageError(`--bring "${bring[i]}" is a link, and a link could lead the agent out of the copy.`);
   }
   let folder = join(runDir, 'worktree', basename(top)); // the same name: Docker Compose and others name things after the folder
@@ -77,8 +77,8 @@ export async function makeWorktree({ repo, runDir, bring = [], checks = [], sign
     const packages = await packagesOf(repo);
     const folders = [...new Set([...packages, ...wanted.filter((path) => lstatSync(join(top, path)).isDirectory())])];
     if (folders.length) log(`Copying ${folders.join(', ')}. That can take some minutes`);
-    const { leadBack, outside } = await copyPackages(top, folder, folders, { signal, limitMs });
-    refuseLeadBack(leadBack, checks, process.env, top);
+    const { leadBack, outside } = await copyPackages(repo, folder, folders, { signal, limitMs });
+    refuseLeadBack(leadBack, checks, process.env, repo.names);
     for (const path of wanted) {
       if (folders.includes(path) || existsSync(join(folder, path))) continue;
       mkdirSync(dirname(join(folder, path)), { recursive: true });
@@ -86,7 +86,7 @@ export async function makeWorktree({ repo, runDir, bring = [], checks = [], sign
     }
     const there = [...folders, ...wanted];
     const missing = (await ignoredFiles(repo)).filter((path) => !there.some((one) => path === one || path.startsWith(`${one}/`)));
-    return { folder, top, brought: wanted, missing, unwatched: await unwatchedFiles(repo), repos: await reposInside(repo, runDir, tree), outside };
+    return { folder, top, names: repo.names, brought: wanted, missing, unwatched: await unwatchedFiles(repo), repos: await reposInside(repo, runDir, tree), outside };
   } catch (error) {
     for (const name of ['worktree', 'objects', 'index-start', 'index-tree']) rmSync(join(runDir, name), { recursive: true, force: true }); // --out is free again
     throw error instanceof UsageError ? error : new UsageError(`The copy for --worktree could not be made: ${error.message}`);
@@ -94,9 +94,9 @@ export async function makeWorktree({ repo, runDir, bring = [], checks = [], sign
 }
 
 // An activated virtual environment, PATH or PYTHONPATH can lead a check back to the real folder. Here they lead to the copy.
-export function leadEnv(env, { top, folder }) {
+export function leadEnv(env, { top, names = [top], folder }) {
   if (isInside(top, homedir())) return env; // a repo of the whole home folder: the agent needs its real settings
-  const lead = (part) => (isAbsolute(part) && isInside(top, part) ? join(folder, relative(top, part)) : part);
+  const lead = (part) => { const home = isAbsolute(part) && names.find((name) => isInside(name, part)); return home ? join(folder, relative(home, part)) : part; };
   return Object.fromEntries(Object.entries(env).map(([name, value]) => [name, value.split(delimiter).map(lead).join(delimiter)]));
 }
 

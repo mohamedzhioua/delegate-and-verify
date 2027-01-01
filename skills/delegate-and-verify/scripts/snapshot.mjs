@@ -2,8 +2,8 @@
 // Nothing is written to the user's repo. The index copy and every new object live in the run folder.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, openSync, closeSync, readFileSync, readdirSync, statSync, utimesSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, existsSync, openSync, closeSync, readFileSync, readdirSync, realpathSync, statSync, utimesSync, mkdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { NotFound, findProgram } from './process.mjs';
 
 const SNAPSHOT_LIMIT_MS = 120_000;
@@ -61,6 +61,19 @@ export function git(cwd, args, { env, allowFail = false, stdoutFd, input, encodi
 
 const splitZ = (text) => text.split('\0').filter(Boolean);
 
+// One folder can have several names: /var and /private/var on macOS, RUNNER~1 and runneradmin on Windows, or a link. Installed packages may hold any of them.
+function namesOf(top, cwd) {
+  const real = (path) => { try { return realpathSync.native(path); } catch { return ''; } };
+  const itself = real(top);
+  const names = [resolve(top)];
+  for (const start of [cwd, process.env.PWD, top.replace(/^\/private(?=\/)/, '')]) {
+    let dir = resolve(start ?? top);
+    while (real(dir) !== itself && dirname(dir) !== dir) dir = dirname(dir);
+    if (real(dir) === itself) names.push(dir);
+  }
+  return [...new Set(names)].sort((a, b) => b.length - a.length); // one can be the end of another
+}
+
 export async function openRepo(cwd) {
   let lines;
   try {
@@ -73,7 +86,7 @@ export async function openRepo(cwd) {
     throw new UsageError(`This needs a Git repository with a working tree, and Git 2.31 or later. Git said: ${error.message}`);
   }
   const [top, index, objects, commonDir, hooks] = lines;
-  const repo = { top, index, objects, commonDir, hooks };
+  const repo = { top, index, objects, commonDir, hooks, names: namesOf(top, cwd) };
   const [sparse, unmerged] = await Promise.all([git(top, ['config', '--bool', 'core.sparseCheckout'], { allowFail: true }), git(top, ['ls-files', '-u', '-z'])]);
   if (sparse.trim() === 'true') {
     throw new UsageError('Sparse checkouts are not supported yet: files outside the sparse area could not be compared.');
@@ -206,8 +219,12 @@ export function toPattern(text, option = '--allow') {
   return pattern === '.' ? '**' : pattern;
 }
 
-// [ and ] are ordinary characters, as in `app/[lang]/page.tsx`. Git finds the files in a folder by itself only when the pattern has no special character.
-const pathspecs = (pattern, magic = '') => { const plain = pattern.replace(/(?<!\\)[[\]]/g, '\\$&'); return [plain, `${plain}/**`].map((p) => `:(top,${magic}glob)${p}`); };
+// [ and ] are ordinary characters, as in `app/[lang]/page.tsx`. Written so for Git, a folder no longer stands for the files in it, so they are named too.
+// `src/*` does not get that: it stands for the files directly in src.
+function pathspecs(pattern, magic = '') {
+  const plain = pattern.replace(/(?<!\\)[[\]]/g, '\\$&');
+  return (/[*?\\]/.test(pattern) ? [plain] : [plain, `${plain}/**`]).map((p) => `:(top,${magic}glob)${p}`);
+}
 
 export async function changedFiles(repo, runDir, before, after, specs = []) {
   const parts = splitZ(await git(repo.top, ['diff', '--no-renames', '--no-ext-diff', '--name-status', '-z', before, after, '--', ...specs], { env: objectEnv(repo, runDir) }));

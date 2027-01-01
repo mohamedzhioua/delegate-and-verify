@@ -197,7 +197,7 @@ describe('--worktree', { concurrency: 3 }, () => {
     put(dir, { '.venv/Scripts/pytest.exe': `MZ\0\0#!${dir.toLowerCase()}\\.venv\\Scripts\\python.exe`, '.venv/Scripts/other.exe': 'MZ\0\0#!C:\\Python\\python.exe' });
     await refused(() => coded(dir, EDIT, { checks: ['.venv\\Scripts\\pytest.exe -q'] }), /starts \.venv.Scripts.pytest\.exe, and that program would test your folder and not the copy\. Write "python -m pytest"/);
     const top = join(homedir(), 'x', 'repo');
-    const stops = (check, env = {}) => { try { refuseLeadBack([join('.venv', 'Scripts', 'pytest.exe')], [check], env, top); return false; } catch { return true; } };
+    const stops = (check, env = {}) => { try { refuseLeadBack([join('.venv', 'Scripts', 'pytest.exe')], [check], env, [top]); return false; } catch { return true; } };
     const active = { VIRTUAL_ENV: join(top, '.venv') };
     for (const check of ['.venv\\Scripts\\pytest', 'cd x && ".venv/Scripts/pytest.exe" -q', 'uv run pytest', 'uv run -q pytest -x']) assert.ok(stops(check), check);
     for (const check of ['pytest', 'ruff check && pytest -q']) assert.ok(stops(check, active) && !stops(check), check);
@@ -210,5 +210,7 @@ describe('--worktree', { concurrency: 3 }, () => {
     const env = { PATH: [join(top, '.venv', 'bin'), join(homedir(), 'bin'), `${top}-2`].join(delimiter), VIRTUAL_ENV: join(top, '.venv'), HOME: homedir(), OTHER: 'a:b;c' };
     assert.deepEqual(leadEnv(env, { top, folder: copy }), { ...env, PATH: [join(copy, '.venv', 'bin'), join(homedir(), 'bin'), `${top}-2`].join(delimiter), VIRTUAL_ENV: join(copy, '.venv') });
     assert.deepEqual(leadEnv(env, { top: homedir(), folder: copy }), env);
+    const other = { VIRTUAL_ENV: join(homedir(), 'link', '.venv') };
+    assert.deepEqual(leadEnv(other, { top, names: [top, join(homedir(), 'link')], folder: copy }), { VIRTUAL_ENV: join(copy, '.venv') });
   });
 });

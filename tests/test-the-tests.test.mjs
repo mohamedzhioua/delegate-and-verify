@@ -71,11 +71,14 @@ describe('the new tests on the old code', { concurrency: 3 }, () => {
   it('leads an editable install of Python into the copy', async () => {
     // Like Python, this check finds the project through a path that is written in the installed packages.
     const dir = project({ '.gitignore': '.venv/\n', 'all.cjs': `process.chdir(require('fs').readFileSync('.venv/lib/__editable__.x.pth', 'utf8')); ${RUNNER.replace("'./tests/'", "process.cwd() + '/tests/'")}` });
-    put(dir, { '.venv/lib/__editable__.x.pth': dir, '.venv/lib/other.pth': `${dir}-2\n` });
-    for (const [test, outcome] of [[GOOD, 'fails'], [WEAK, 'passes']]) {
-      const r = await tryIt(dir, [...FIX, ...test]);
+    const link = join(folder(), 'link');
+    symlinkSync(dir, link, 'junction');
+    // The second time the project is opened by another name, and the packages hold that one.
+    for (const [test, outcome, name] of [[GOOD, 'fails', dir], [WEAK, 'passes', link]]) {
+      put(dir, { '.venv/lib/__editable__.x.pth': name });
+      const r = await tryIt(name, [...FIX, ...test]);
       assert.deepEqual(outcomes(r), [outcome], render(r));
-      assert.equal(readFileSync(join(dir, '.venv/lib/__editable__.x.pth'), 'utf8'), dir);
+      assert.equal(readFileSync(join(dir, '.venv/lib/__editable__.x.pth'), 'utf8'), name);
       git(dir, 'checkout', '-q', '--', 'src');
       rmSync(join(dir, 'tests/new.test.cjs'));
     }

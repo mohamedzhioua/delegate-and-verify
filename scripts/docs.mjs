@@ -84,7 +84,7 @@ function runDemos() {
 }
 
 // Times, the number of output lines, and the last lines of a check differ from run to run, and between systems and versions of npm and Node.
-const stable = (text) => text.replace(/^ +\|.*\n/gm, '').replace(/\d+(\.\d+)? s, \d+ lines of output/g, 'N s, N lines of output').replace(/\d+(\.\d+)?ms/g, 'N ms');
+const stable = (text) => text.replace(/\n +\|.*/g, '').replace(/\d+(\.\d+)? s, \d+ lines of output/g, 'N s, N lines of output').replace(/\d+(\.\d+)?ms/g, 'N ms');
 const reports = () => readdirSync(join(root, 'evidence')).filter((f) => f.endsWith('.json')).sort()
   .map((file) => ({ file, ...JSON.parse(read(`evidence/${file}`)) }));
 const passed = (r) => `${r.jobs.filter((j) => j.ok).length} of ${r.jobs.length}`;
@@ -114,7 +114,11 @@ export async function docs({ check }) {
   const same = old.length === demos.length && demos.every((d, i) => d.label === old[i].label && d.verdict === old[i].verdict && d.exit === old[i].exit && stable(d.output) === stable(old[i].output));
   const rows = evidenceRows();
   if (check) {
-    if (!same) problems.push('docs/index.html does not show the real output. Run: node scripts/docs.mjs');
+    if (!same) {
+      const [page, real] = [old, demos].map((all) => all.flatMap((d) => [`${d.label}: ${d.verdict}, exit ${d.exit}`, ...stable(d.output).split('\n')]));
+      const at = real.findIndex((line, i) => line !== page[i]);
+      problems.push(`docs/index.html does not show the real output. Run: node scripts/docs.mjs\nThe page: ${page[at]}\nReal:     ${real[at]}`);
+    }
     // A new report is welcome alone: the maintainer adds it to the page and the README. A wrong row is a problem.
     for (const row of page.match(/^ *<tr><td>.*$/gm) ?? []) if (!rows.includes(row)) problems.push(`docs/index.html has a line that no report supports. Run: node scripts/docs.mjs\n${row}`);
   } else {

@@ -12,14 +12,14 @@ const PACKAGES = /(^|\/)(node_modules|\.venv|venv|vendor)\/$/; // installed pack
 // On Windows those programs are .exe files. They stay as they are and lead to the real project: `copyPackages` names them.
 const LEADS_TO_PROJECT = /\.pth$|(^|[\\/])__editable__[^\\/]*\.py$|(^|[\\/])\.?venv[\\/](bin|Scripts)[\\/][^\\/]+$/;
 
-// The path of the repo becomes the path of the copy, in each way that such a file may write it. True for a program, which still leads to the repo.
-async function leadToCopy(file, top, copy) {
+// Each name of the repo becomes the path of the copy, in each way that such a file may write it. True for a program, which still leads to the repo.
+async function leadToCopy(file, names, copy) {
   const bytes = await readFile(file);
   const letters = (buffer) => buffer.toString('latin1').toLowerCase();
-  if (bytes.includes(0)) return letters(bytes).includes(letters(Buffer.from(resolve(top))));
+  if (bytes.includes(0)) return names.some((name) => letters(bytes).includes(letters(Buffer.from(name))));
   const old = bytes.toString('utf8');
   let text = old;
-  for (const write of [(path) => path, (path) => path.replaceAll('\\', '\\\\'), (path) => path.replaceAll('\\', '/')]) text = text.replace(new RegExp(`${write(resolve(top)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), () => write(copy)); // not `proj-2` for `proj`
+  for (const name of names) for (const write of [(path) => path, (path) => path.replaceAll('\\', '\\\\'), (path) => path.replaceAll('\\', '/')]) text = text.replace(new RegExp(`${write(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), () => write(copy)); // not `proj-2` for `proj`
   if (text !== old) await writeFile(file, text);
   return false;
 }
@@ -34,7 +34,7 @@ export const packagesOf = async (repo) => (await ignoredFiles(repo)).filter((pat
 // A real copy, never a link to the folder of the user: a check may write there, and somebody may delete the copy.
 // A link inside the repo, such as a workspace package, leads to the same place inside the copy. One that leads out of the repo still does: without it
 // the checks would not run. `outside` names those, and `leadBack` the programs that still hold the path of the repo.
-export async function copyPackages(top, copy, folders, { signal, limitMs }) {
+export async function copyPackages({ top, names }, copy, folders, { signal, limitMs }) {
   const end = Date.now() + limitMs;
   const queue = [...folders];
   const leadBack = [];
@@ -55,12 +55,13 @@ export async function copyPackages(top, copy, folders, { signal, limitMs }) {
         if (isFolder === null) continue; // leads nowhere
         if (process.platform === 'win32' && !isFolder) await copyFile(from, to); // Windows may refuse links to files
         else {
-          if (isFolder && !isInside(top, target)) outside.push(`${join(path, item.name)} -> ${target}`);
-          await symlink(isInside(top, target) ? join(copy, relative(top, target)) : target, to, 'junction');
+          const home = names.find((name) => isInside(name, target));
+          if (isFolder && !home) outside.push(`${join(path, item.name)} -> ${target}`);
+          await symlink(home ? join(copy, relative(home, target)) : target, to, 'junction');
         }
       } else if (item.isFile()) {
         await copyFile(from, to, constants.COPYFILE_FICLONE);
-        if (LEADS_TO_PROJECT.test(join(path, item.name)) && await leadToCopy(to, top, copy)) leadBack.push(join(path, item.name));
+        if (LEADS_TO_PROJECT.test(join(path, item.name)) && await leadToCopy(to, names, copy)) leadBack.push(join(path, item.name));
       }
     }
   };
@@ -105,7 +106,7 @@ export function trialCopy({ repo, runDir, place, commands, reports = [], run, si
     if (first) {
       packages.push(...await packagesOf(repo));
       if (packages.length) log(`Copying ${packages.join(', ')}. That can take some minutes`);
-      await copyPackages(repo.top, copy, packages, { signal, limitMs });
+      await copyPackages(repo, copy, packages, { signal, limitMs });
     } else {
       for (const path of packages) {
         if (!isInside(realpathSync(used), realpathSync(join(used, path)))) throw new Error(`a check put a link in the place of ${path}`); // it may lead to the real one

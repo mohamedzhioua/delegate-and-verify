@@ -470,7 +470,7 @@ export async function runJob(options) {
       result.testTheTests = earlier && !task.joined ? notTried('this correction is judged alone') : await testTheTests({
         repo, runDir, place: relative(realPath(repo.top), realPath(cwd)), start: task.start, after, checks: result.checks, isTest, isSetting, signal, log, limitMs: copyLimitMs, partsMs: partsLimitMs,
         reports: reportPaths.filter((path) => isInside(path, repo.top)).map((path) => relative(realPath(cwd), realPath(path))), newTests: result.testReport?.reason === null ? result.testReport.added : null,
-        run: (command, name, folder) => runCheck(command, { cwd: folder, logPath: join(runDir, `check-${name}.log`), timeoutMs: checkTimeoutMs, signal, env: { ...leadEnv(baseEnv(), { top: repo.top, folder: join(runDir, 'trial') }), GIT_CEILING_DIRECTORIES: runDir } }),
+        run: (command, name, folder) => runCheck(command, { cwd: folder, logPath: join(runDir, `check-${name}.log`), timeoutMs: checkTimeoutMs, signal, env: { ...leadEnv(baseEnv(), { top: repo.top, names: repo.names, folder: join(runDir, 'trial') }), GIT_CEILING_DIRECTORIES: runDir } }),
       }).catch((error) => notTried(`the copy did not work: ${error.message}`));
     }
     const trusted = result.checks.some((c) => c.state === 'failed before, passes now') || result.testTheTests?.parts?.reason === null || ['fails', 'passes'].includes(result.testTheTests?.oldCode?.outcome);
