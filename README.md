@@ -34,6 +34,21 @@ Last lines from the agent
 
 [Web page](https://mohamedzhioua.github.io/delegate-and-verify/) · [Install](#install-in-your-agent) · [Verdicts](#reading-the-output) · [What was tested](#what-was-tested) · [Limits](#limits)
 
+## What it catches
+
+| The agent says "all tests pass", but | You see |
+|---|---|
+| it changed nothing | `no_change` |
+| it changed a file that you did not allow | `out_of_scope`, with the name |
+| a check is red | `checks_failed`, with the last lines of the log |
+| it updated 7 of 10 files | [`incomplete`](#is-the-work-only-partly-done), with the other 3 |
+| it made a test easier | the old line that is gone, under ["Look at these first"](#reading-the-output) |
+| its new test would pass without the fix too | ["PASSES THERE TOO"](#are-the-tests-any-good), with `--test-the-tests` |
+| it skipped or deleted a test | fewer tests than before, or [the names](#which-tests-are-lost) with `--test-report` |
+| it changed `.env` or another single file that Git ignores | the name of the file |
+
+It cannot prove that the code is right. What it does not see is under [Limits](#limits).
+
 ## Why not trust the answer?
 
 Anthropic's guide for Claude Code says it in one sentence: ["All tests pass" on its own tells you very little](https://code.claude.com/docs/en/best-practices). It tells you to ask for the evidence. OpenAI's guide for Codex suggests a ["Done when"](https://developers.openai.com/codex/learn/best-practices) line in the task.
@@ -100,7 +115,7 @@ With it, the skill started or stayed out correctly in 14 of 14 [test requests](e
 | `answered` | A question was answered and no file changed | 0 |
 | `unverified` | Files changed, but nothing shows that they work, for example because you gave no `--check` | 3 |
 | `no_change` | The agent finished and changed nothing, whatever it says | 1 |
-| `incomplete` | A file that you named with `--must-change` is as it was | 1 |
+| `incomplete` | A file that you named with `--must-change` is as it was, or such a pattern fits no file | 1 |
 | `out_of_scope` | It changed a file outside `--allow`. The checks are not run again after the job | 1 |
 | `checks_failed` | A check fails | 1 |
 | `git_state_changed` | It staged, committed, switched branch, or touched Git settings, ignore rules or hooks | 1 |
@@ -160,7 +175,7 @@ An agent can skip the test that fails and add one that always passes. The number
 npx delegate-and-verify run --to codex --brief task.md --check "pytest --junitxml=junit.xml" --test-report junit.xml
 ```
 
-It lists the tests that passed before and are skipped or gone now, and the new ones. Tests whose report file was not written again are listed apart as `NOT SEEN`: their module did not run again, or they were deleted. A renamed test is in both lists. A report that is missing or older than the run is not compared, and the output says so. It is a warning and does not change the verdict, because sometimes a test has to go. Let Git ignore the report file.
+It lists the tests that passed before and are skipped or gone now, and the new ones. A renamed test is in both lists. Tests whose report file was not written again are listed apart as `NOT SEEN`: their module did not run again, or they were deleted. A report that is missing or older than the run is not compared, and the output says so. It is a warning and does not change the verdict, because sometimes a test has to go. Let Git ignore the report file.
 
 ## Is the work only partly done?
 
