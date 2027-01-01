@@ -86,7 +86,7 @@ Two Git tree snapshots, one before and one after, compared with `git diff`.
   wrote: this is the same risk as running the tests yourself, and the docs say so.
 - The order is: checks, snapshot, agent, stop the process tree, snapshot, compare, checks. If anything went wrong before the
   second round of checks, they are not run.
-- Changed test files and check settings (`package.json` scripts, CI files) are listed under "Look at these first", because a
+- Changed test files, check settings (`package.json` scripts, CI files) and scripts that a check starts are listed under "Look at these first", because a
   green check means less when the check itself was edited. The line says if a test file is new, changed or deleted, and old lines that are gone from a test
   are shown. A line that only moved is not gone.
 - A check that fails shows its last 20 lines from the log, without stack lines and codes for the terminal. A mark in front shows that the tool did not
@@ -117,6 +117,13 @@ the verdict nor the exit code. Most of it came from users on Reddit.
 
 ## Tests by number and by name
 
+- A check that failed and is green now, while only tests, settings and texts changed, gets a loud note and no other verdict: a test can be wrong, and a
+  setting can hold the repair. The note speaks of names only. A script that the check starts does not count here, because `node src/cli.js --selftest` starts
+  the product itself.
+- Which files a check starts is read from the words of the check and from the scripts in `package.json`, before and after the job. Brackets, `cd`, options
+  before the file and scripts of other packages leave a doubt, so nothing is said there. What a script loads is not followed, and a `package.json` over 1 MB or more than 200 scripts are not read to the end.
+- A check with exit code 0 whose summary names failed tests gets a note, unless it was so before the job. The exit code decides the verdict: a number read
+  from text can be wrong.
 - The number of tests is read from the summary lines of the usual runners. Skipped tests do not count. An unknown output gives no number.
 - `--test-report` reads JUnit XML. A test is found again by its class and name. Node calls every class "test", so there the names of its suites are used.
 - Only files whose size or time changed during that round of checks are read: an old report would say that nothing was lost. A file that is cut off is not read.

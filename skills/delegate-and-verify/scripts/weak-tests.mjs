@@ -62,7 +62,7 @@ export async function testTheTests({ repo, runDir, place, start, after, checks, 
       const no = (reason) => ({ reason, outcome: 'not_tested', files, checks: [], newTests: [] });
       if (!files.length) return no('the job added or changed no file that is named like a test');
       if (checks.some((c) => !c.before)) return no('a check has no result from before the job');
-      if (checks.some((c) => c.before.exitCode !== 0)) return no('a check failed before the job and passes now, and that already shows more');
+      if (checks.some((c) => c.before.exitCode !== 0)) return no('a check failed before the job already, so a failure there would show nothing new');
       // With changed settings, the old ones may not have started the new tests. Then a green run says nothing.
       const { tests: seen, ...judged } = await experiment(await withEntries(repo, runDir, start, tests), 'old-code', 'the new tests on the old code', { least: (c) => c.after.tests, mayPass: newSettings ? 'new settings' : null });
       const found = new Map((seen ?? []).map((t) => [t.name, t]));
@@ -83,7 +83,7 @@ export async function testTheTests({ repo, runDir, place, start, after, checks, 
       if (green?.checks.some((r) => r.exitCode !== 0)) return no('in the copy, a check fails with the whole change too');
       if (green?.checks.some((r, i) => r.tests !== null && r.tests < (checks[i].after.tests ?? 0))) return no('fewer tests ran in the copy than in your folder');
       const red = await withoutCode();
-      if (red?.checks.every((r) => r.exitCode === 0)) return no('every check still passes when all changed files are taken away, so no check reads them from the copy');
+      if (red?.checks.every((r) => r.exitCode === 0)) return no('every check still passes when all changed files are taken away: the checks do not read them from the copy, or they cannot fail any more');
       const state = no(null);
       const end = Date.now() + partsMs;
       for (const [i, part] of parts.slice(0, MOST_PARTS).entries()) {

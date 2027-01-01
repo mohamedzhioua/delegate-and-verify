@@ -95,13 +95,17 @@ Read all of `patch.diff` in the run folder. It does not hold the work that was a
 earlier jobs: read their patches too. Ignored files that changed, and files changed while the checks ran, are not in it: the output lists them. Tell the
 user when a file like `.env` changed.
 
-1. Start with "Look at these first": changed tests and check settings can make a check pass for the wrong reason. Compare each old line that is gone with
+1. Start with "Look at these first": changed tests, check settings and scripts that a check starts can make a check pass for the wrong reason. Compare each old line that is gone with
    the line that took its place.
 2. Compare it with the task: what is missing, and what did nobody ask for?
 3. Look for made-up results, errors that are caught and hidden, and calls to functions that do not exist.
 
 What the lines in capitals mean:
 
+- `ONLY TESTS OR SETTINGS CHANGED`: read the patch. It can be right: the test was wrong, or the repair is a setting or a package. If the check is only easier
+  to pass now, ask for the repair in the code, with the tests as they were (step 5).
+- `FAILED TESTS, EXIT CODE 0`: a failing test may not make the check fail. Look for what hides it, in the patch and in the check as it was. If the job put
+  it there, have it taken out, and then look at the failing test. A test that passed in a second try looks the same.
 - `PASSES THERE TOO`: no new test shows the change. After a bug fix or new behaviour, ask for one that fails on the old code (step 5). After a refactor
   this is right, so ask for nothing.
 - `FAILS THERE` under "Old tests on the new code": the check is green only because an old test was changed. Unless the task asked for other behaviour, the

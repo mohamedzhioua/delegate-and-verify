@@ -6,6 +6,8 @@ import { stripVTControlCharacters } from 'node:util';
 const READ_LIMIT = 50 * 1024 * 1024;
 const all = (text, pattern) => [...text.matchAll(pattern)].reduce((sum, m) => sum + Number(m[1]), 0);
 const ran = (text) => all(text, /(\d+) (?:passed|failed|errors?)\b/g);
+// In a line of a summary: "1 failed", "2 failures", "Failures: 1", "fail 1", or the line of one failed Go test.
+const failedIn = (line) => all(line, /(\d+) (?:failed|failing|fail|failures?|errors?)\b/g) + all(line, /\b(?:failed|failures|fail|errors):? +(\d+)/gi) + (/^--- FAIL: /.test(line) ? 1 : 0);
 
 // What pnpm ("packages/app test: ") and Turborepo ("app:test: ") put in front of each line.
 const OF_PACKAGE = /^(?:\S+ test\S*|\S+:test\S*): +/;
@@ -35,24 +37,39 @@ const SUMMARIES = [
 
 export function countTests(text) {
   let sum = null;
+  let failed = 0;
   let python = null; // unittest says in the next line how many it skipped
   for (const raw of stripVTControlCharacters(text).split(/\r?\n/)) {
     const line = raw.trim();
     const began = /^Ran (\d+) tests? in [\d.]+s$/.exec(line);
     if (began) { python = Number(began[1]); sum = (sum ?? 0) + python; continue; }
-    if (python !== null && /^(OK|FAILED)\b/.test(line)) { sum -= all(line, /skipped=(\d+)/g); python = null; continue; }
+    if (python !== null && /^(OK|FAILED)\b/.test(line)) {
+      sum -= all(line, /skipped=(\d+)/g);
+      failed += all(line, /(?<!expected )(?:failures|errors)=(\d+)/g);
+      python = null;
+      continue;
+    }
     for (const [pattern, count] of SUMMARIES) {
       const m = pattern.exec(line) ?? pattern.exec(line.replace(OF_PACKAGE, ''));
       if (!m) continue;
       sum = (sum ?? 0) + count(m);
+      failed += failedIn(m.input);
       break;
     }
   }
-  return sum;
+  return { tests: sum, failed: sum === null ? null : failed };
 }
 
 export function countTestsIn(log) {
-  try { return statSync(log).size > READ_LIMIT ? null : countTests(readFileSync(log, 'utf8')); } catch { return null; }
+  const unknown = { tests: null, failed: null };
+  try { return statSync(log).size > READ_LIMIT ? unknown : countTests(readFileSync(log, 'utf8')); } catch { return unknown; }
+}
+
+// A sentence when a check passes although its own output names failed tests. Not when it was like that before the job.
+export function failedButGreen({ command, before, after }) {
+  if (after?.exitCode !== 0 || !after.failed) return null;
+  if (before?.exitCode === 0 && (before.failed === undefined || before.failed >= after.failed)) return null; // undefined: by a version that did not count them
+  return `FAILED TESTS, EXIT CODE 0: "${command}" ends with exit code 0, but its output names ${after.failed} failed test${after.failed === 1 ? '' : 's'}. So a failing test may not make this check fail. Look for what hides it, such as "|| true" or "exit 0", in the patch and in the check as it was.`;
 }
 
 // A sentence when a check that passes ran fewer tests than before the job.

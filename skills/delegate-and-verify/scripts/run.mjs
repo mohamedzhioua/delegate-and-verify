@@ -2,14 +2,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import { SETTINGS, UsageError, changedFiles, cleanEnv, compare, filesThatFit, gitState, gitStateChanges, goneLines, ignoredState, isIgnored, mustButMayNot, openRepo, sameIgnored, startOfTask, takeSnapshot, toPattern } from './snapshot.mjs';
+import { FOR_PEOPLE, SETTINGS, UsageError, changedFiles, cleanEnv, compare, filesThatFit, gitState, gitStateChanges, goneLines, ignoredState, isIgnored, mustButMayNot, openRepo, sameIgnored, startOfTask, takeSnapshot, textOf, toPattern } from './snapshot.mjs';
+import { startedFiles } from './started.mjs';
 import { COPY_LIMIT_MS } from './copy.mjs';
 import { MOST_RUNS, notTried, testTheTests } from './weak-tests.mjs';
 import { judgeReports, readReports, seenReports } from './junit.mjs';
 import { CannotStart, NotFound, findProgram, watch } from './process.mjs';
-import { countTestsIn, fewerTests } from './counts.mjs';
+import { countTestsIn, failedButGreen, fewerTests } from './counts.mjs';
 import { leadEnv, makeWorktree, whyItDoesNotFit } from './worktree.mjs';
 
 export const SCHEMA = 'delegate-and-verify/1';
@@ -55,28 +56,47 @@ const WHY_TEST = {
 const whyTest = ({ path, change }) => WHY_TEST[TEST_DATA.test(path) ? 'data' : 'test'][change] ?? null;
 const changedTest = (path) => WHY_TEST[TEST_DATA.test(path) ? 'data' : 'test'].other;
 const TEST_PATHS = [
+  /(^|\/)tests?\.([cm]?[jt]sx?|py|rb|php|sh|bash|ps1|lua|exs?|pl|jl|r|dart|swift|rs|c|cc|cpp|java|kt|cs)$|(^|\/)(test-[^/]+|[^/]+-test)\.[cm]?[jt]sx?$/i, // test.js, test-cart.mjs, cart-test.ts
   /(^|\/)(tests?|__tests__|specs?|__snapshots__|e2e|cypress)\/|\.(test|spec|e2e|cy)\.[^/]+$|(^|\/)(test_[^/]+|tests|conftest)\.py$|_(test|spec)\.[^/.]+$/i,
   TEST_DATA,
   /(^|\/)[^/]*Tests?\/|Tests?\.(cs|fs|vb|java|kt|scala|swift|php)$|Spec\.(kt|scala)$/, // MyApp.Tests/, UserTests.cs, UserTest.java
 ];
 const isTest = (path) => TEST_PATHS.some((pattern) => pattern.test(path));
-const SETTINGS_OF_CHECKS = /(^|\/)(package\.json|Makefile|justfile|pyproject\.toml|tox\.ini|setup\.cfg|Cargo\.toml|[^/]*(jest|vitest|playwright|eslint|babel|tsconfig)[^/]*)$|^\.github\//i;
+// They set up a test runner or a linter, or hold the commands of checks.
+const SETTINGS_OF_CHECKS = /(^|\/)(package\.json|composer\.json|deno\.jsonc?|Makefile|justfile|Rakefile|Taskfile\.ya?ml|noxfile\.py|pyproject\.toml|tox\.ini|setup\.cfg|Cargo\.toml|\.?pytest\.(ini|toml)|phpunit\.xml(\.dist)?|\.mocharc(\.[^/]+)?|\.rspec|(cypress|vite)\.config\.[^/]+|karma\.conf\.[^/]+|bunfig\.toml|\.?mypy\.ini|\.?ruff\.toml|biome\.jsonc?|\.?(jest|vitest|playwright|eslint|babel|tsconfig)(rc|ignore|config)?(\.[^/]+)?)$|^\.github\//i;
+const NAMES_A_TOOL = /(^|\/)[^/]*(jest|vitest|playwright|eslint|babel|tsconfig)[^/]*$/i; // also code, such as src/babel-helper.js
 // What also decides which tests run, or with which packages. Too ordinary for the report, but after such a change the old code cannot be tried fairly.
-const PROJECT_FILES = /(^|\/)([^/]*\.config\.[^/]+|\.[^/]*rc(\.[^/]+)?|[^/]*lock[^/]*\.(json|yaml|yml)|npm-shrinkwrap\.json|pnpm-workspace\.yaml|[^/]+\.lockb?|(deno|nx|turbo|project)\.jsonc?|setup\.py|noxfile\.py|pytest\.ini|requirements[^/]*\.txt|Pipfile|go\.(mod|sum|work)|Gemfile|Rakefile|\.rspec|mix\.exs|composer\.json|phpunit[^/]*|pom\.xml|CMakeLists\.txt|(BUILD|WORKSPACE|MODULE)(\.bazel)?|Package\.swift|project\.pbxproj|Taskfile\.ya?ml|[^/]*\.(gradle|gradle\.kts|csproj|fsproj|vbproj|sln|slnx|props|targets|cmake))$/i;
-const isSetting = (path) => SETTINGS_OF_CHECKS.test(path) || PROJECT_FILES.test(path);
+const PROJECT_FILES = /(^|\/)((package|pnpm)-lock\.(json|yaml)|npm-shrinkwrap\.json|pnpm-workspace\.yaml|[^/]+\.lockb?|(nx|turbo|project)\.jsonc?|setup\.py|requirements[^/]*\.txt|Pipfile|go\.(mod|sum|work)|Gemfile|mix\.exs|phpunit[^/]*|pom\.xml|CMakeLists\.txt|(BUILD|WORKSPACE|MODULE)(\.bazel)?|Package\.swift|project\.pbxproj|[^/]*\.(gradle|gradle\.kts|csproj|fsproj|vbproj|sln|slnx|props|targets|cmake))$/i;
+const MAY_BE_CODE = /(^|\/)([^/]*\.config\.[^/]+|\.[^/]*rc(\.[^/]+)?|[^/]*lock[^/]*\.(json|yaml|yml))$/i; // app.config.ts can hold the repair
+const isSetting = (path) => [SETTINGS_OF_CHECKS, NAMES_A_TOOL, PROJECT_FILES, MAY_BE_CODE].some((pattern) => pattern.test(path));
 const GIT_RULES = /(^|\/)\.(gitignore|gitattributes)$/;
-const LOOK_AT_FIRST = [
-  [GIT_RULES, 'Git rules changed: files may be hidden from this report'],
-  [{ test: isTest }, (file) => whyTest(file) ?? `${changedTest(file.path)}: a green check may mean less`],
-  [SETTINGS_OF_CHECKS, 'check settings may have changed'],
-];
+// `started` holds the files that a check starts, each with the script of package.json that names it, or null.
+const byScript = (script) => (script ? ` (package.json, script "${script}")` : '');
+const whatChanged = (path, started) => (isTest(path) ? changedTest(path) : `your check starts this file${byScript(started.get(path))}`);
+const whyStarted = ({ path, change }, started) => {
+  const script = byScript(started.get(path));
+  if (change === 'deleted') return `your check started this file${script}, and the job deleted it`;
+  return change === 'added' ? `your check starts this new file${script}: a green check may mean less` : `${whatChanged(path, started)}: a green check may mean less`;
+};
 
-export function lookAtFirst(files) {
+export function lookAtFirst(files, started = new Map()) {
   const found = [];
-  for (const [pattern, why] of LOOK_AT_FIRST) {
-    for (const file of files) if (pattern.test(file.path) && !found.some((f) => f.path === file.path)) found.push({ path: file.path, why: typeof why === 'function' ? why(file) : why });
-  }
+  const look = (fits, why) => { for (const file of files) if (fits(file.path) && !found.some((f) => f.path === file.path)) found.push({ path: file.path, why: why(file) }); };
+  look((path) => GIT_RULES.test(path), () => 'Git rules changed: files may be hidden from this report');
+  const ofTest = (file) => whyTest(file) ?? `${changedTest(file.path)}: a green check may mean less`;
+  look((path) => started.has(path), (file) => (isTest(file.path) ? ofTest(file) : whyStarted(file, started)));
+  look(isTest, ofTest);
+  look((path) => SETTINGS_OF_CHECKS.test(path) || NAMES_A_TOOL.test(path), () => 'check settings may have changed');
   return found;
+}
+
+// A check turned green, and only files changed that are named like tests, settings or texts. It speaks of names, because a test can be wrong, and a
+// setting can hold the repair. A file that the check starts does not count, because it can be the product itself.
+export function onlyTestsOrSettings(files, checks) {
+  const green = checks.filter((c) => c.state === 'failed before, passes now').map((c) => `"${c.command}"`);
+  const named = (path) => isTest(path) || [SETTINGS_OF_CHECKS, PROJECT_FILES, GIT_RULES].some((pattern) => pattern.test(path));
+  if (!green.length || !files.some((f) => named(f.path)) || !files.every((f) => named(f.path) || FOR_PEOPLE.test(f.path))) return null;
+  return `ONLY TESTS OR SETTINGS CHANGED: ${green.join(' and ')} failed before the job and ${green.length === 1 ? 'passes' : 'pass'} now, and every changed file is named like a test, a setting or a text. Read the patch: is something repaired there, such as a wrong test or the version of a package, or is the check only easier to pass?`;
 }
 
 // The real path, also when the last parts do not exist yet.
@@ -147,7 +167,7 @@ async function runCheck(command, { cwd, logPath, timeoutMs, signal, env }) {
   const r = await watch({ file: command, shell: true, cwd, env, timeoutMs, onOut: count, onErr: count, signal });
   await new Promise((done) => log.end(done));
   const exitCode = r.ended === 'exit' ? r.exitCode : null;
-  return { exitCode, ended: r.ended, seconds: r.seconds, outputLines: lineCount, tests: countTestsIn(logPath), lastLines: exitCode === 0 ? null : tail(withoutStack(stripVTControlCharacters(end.toString()))), log: logPath };
+  return { exitCode, ended: r.ended, seconds: r.seconds, outputLines: lineCount, ...countTestsIn(logPath), lastLines: exitCode === 0 ? null : tail(withoutStack(stripVTControlCharacters(end.toString()))), log: logPath };
 }
 
 function describe(before, after) {
@@ -272,6 +292,14 @@ export async function runJob(options) {
     let reportBefore = null;
     let sameChecks = true;
     const list = join(runDir, 'tests-before.json');
+    const place = relative(realPath(repo.top), realPath(cwd));
+    let started = new Map();
+    // With the scripts from before the job and from after it: the job can change what a check starts.
+    const startedBy = async (...trees) => {
+      const scriptsIn = async (tree) => { try { return JSON.parse(await textOf(repo, runDir, tree, posix.join(place.replaceAll('\\', '/'), 'package.json')))?.scripts ?? {}; } catch { return {}; } };
+      const needed = checks.some((check) => /\b(npm|pnpm|yarn|bun)\b/.test(check));
+      return new Map((await Promise.all(trees.map(async (tree) => [...startedFiles(checks, needed ? await scriptsIn(tree) : {}, place)]))).flat());
+    };
     // One round of all checks, and the tests by name when a report was asked for. After a timeout, a report may be cut off or old.
     const round = async (when, each) => {
       const seen = seenReports(reportPaths);
@@ -415,13 +443,14 @@ export async function runJob(options) {
       const ignoredAfter = await ignoredState(repo);
       result.newIgnored = [...ignoredAfter.keys()].filter((path) => !ignoredBefore.has(path) || earlier?.newIgnored.includes(path));
       result.changedIgnored = [...ignoredBefore].filter(([path, state]) => !result.newIgnored.includes(path) && (!ignoredAfter.has(path) || !sameIgnored(ignoredAfter.get(path), state) || earlier?.changedIgnored.includes(path))).map(([path]) => path);
-      result.lookAtFirst = lookAtFirst(result.files);
       const from = whole ? task.start : before;
-      const edited = result.files.filter((f) => f.change === 'modified' && isTest(f.path) && !GIT_RULES.test(f.path)).map((f) => f.path).slice(0, 40);
+      started = await startedBy(from, after).catch(() => new Map()); // a hint: it must not change a verdict
+      result.lookAtFirst = lookAtFirst(result.files, started);
+      const edited = result.files.filter((f) => f.change === 'modified' && (isTest(f.path) || started.has(f.path)) && !GIT_RULES.test(f.path)).map((f) => f.path).slice(0, 40);
       for (const [path, { gone, added }] of await goneLines(repo, runDir, from, after, edited)) {
         const entry = result.lookAtFirst.find((f) => f.path === path);
-        if (gone.length) Object.assign(entry, { why: `${changedTest(path)}, ${gone.length} old line(s) are gone: a green check may mean less`, gone });
-        else entry.why = `${changedTest(path)}, ${added} line(s) added, no old line removed`;
+        if (gone.length) Object.assign(entry, { why: `${whatChanged(path, started)}, ${gone.length} old line(s) are gone: a green check may mean less`, gone });
+        else entry.why = `${whatChanged(path, started)}, ${added} line(s) added, no old line removed`;
       }
       if (mustChange) {
         const done = new Set(task.joined ? changed : union(earlier?.files, changed));
@@ -459,6 +488,13 @@ export async function runJob(options) {
       if (t.notSeen.length) result.notes.unshift(`TESTS NOT SEEN: ${t.notSeen.length} test(s) that passed before the job are in no report now, because their report file was not written again. That is fine when the tests of an unchanged module did not run again. Otherwise they are lost.`);
       if (t.failed.length && result.checks.every((c) => c.after.exitCode === 0)) result.notes.push(`By the report ${t.failed.length} test(s) FAILED, but every check ends with exit code 0.`);
     }
+    const named = result.testReport?.reason === null && result.testReport.failed.length > 0 && result.checks.every((c) => c.after.exitCode === 0); // the report says it already
+    for (const check of [...result.checks].reverse()) {
+      const hidden = named ? null : failedButGreen(check);
+      if (hidden) result.notes.unshift(hidden);
+    }
+    const noCode = onlyTestsOrSettings(result.files, result.checks);
+    if (noCode) result.notes.unshift(noCode);
     for (const check of result.checks) {
       const fewer = result.testReport && !result.testReport.reason && !result.testReport.notSeen.length ? null : fewerTests(check);
       if (fewer) result.notes.push(fewer);
@@ -478,7 +514,7 @@ export async function runJob(options) {
     // Nothing after this line can change the verdict.
     if (testTests && !problems.length) {
       result.testTheTests = earlier && !task.joined ? notTried('this correction is judged alone') : await testTheTests({
-        repo, runDir, place: relative(realPath(repo.top), realPath(cwd)), start: task.start, after, checks: result.checks, isTest, isSetting, signal, log, limitMs: copyLimitMs, partsMs: partsLimitMs,
+        repo, runDir, place, start: task.start, after, checks: result.checks, isTest, isSetting: (path) => isSetting(path) || started.has(path), signal, log, limitMs: copyLimitMs, partsMs: partsLimitMs,
         reports: reportPaths.filter((path) => isInside(path, repo.top)).map((path) => relative(realPath(cwd), realPath(path))), newTests: result.testReport?.reason === null ? result.testReport.added : null,
         run: (command, name, folder) => runCheck(command, { cwd: folder, logPath: join(runDir, `check-${name}.log`), timeoutMs: checkTimeoutMs, signal, env: { ...leadEnv(baseEnv(), { top: repo.top, names: repo.names, folder: join(runDir, 'trial') }), GIT_CEILING_DIRECTORIES: runDir } }),
       }).catch((error) => notTried(`the copy did not work: ${error.message}`));

@@ -148,6 +148,13 @@ async function patchOf(repo, runDir, from, to, path, ...options) {
 const readable = (latin1) => Buffer.from(latin1, 'latin1').toString();
 const linesOf = (part) => part.split('\n').slice(1).filter((line) => /^[-+]/.test(line)).map((line) => readable(line).trimEnd());
 
+// The text of a file in a tree, or null when it is not there or larger than `most` bytes.
+export async function textOf(repo, runDir, tree, path, most = 1024 * 1024) {
+  const from = { env: objectEnv(repo, runDir), allowFail: true };
+  const size = await git(repo.top, ['cat-file', '-s', `${tree}:${path}`], from);
+  return size.trim() && Number(size) <= most ? git(repo.top, ['cat-file', 'blob', `${tree}:${path}`], from) : null;
+}
+
 // What was taken out of these files, and how much came in. A line that only moved or got another indent is not gone.
 export async function goneLines(repo, runDir, from, to, paths) {
   const found = new Map();
@@ -163,7 +170,7 @@ export async function goneLines(repo, runDir, from, to, paths) {
 }
 
 // The change as parts that can be taken back one at a time: each block of the patch, and each new file as a whole. One of each file comes first.
-const FOR_PEOPLE = /\.(md|mdx|rst|adoc)$/i; // no check reads them
+export const FOR_PEOPLE = /\.(md|mdx|rst|adoc)$/i; // no check reads them
 export async function partsOf(repo, runDir, from, to, entries) {
   const files = [];
   const others = [];

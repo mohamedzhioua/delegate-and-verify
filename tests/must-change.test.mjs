@@ -115,6 +115,12 @@ describe('--test-report', { concurrency: 4 }, () => {
     assert.equal(red.verdict, 'checks_passed');
     assert.match(render(red), /By the report 1 test\(s\) FAILED, but every check ends with exit code 0\./);
     await refused(job(dir, ['nothing'], { ...reported, baseline: false }), /--test-report compares/);
+    writeFileSync(join(dir, 'run.cjs'), RUNNER.replace("' passing')", "' passing\\n' + tests.filter((t) => t.includes('=fail')).length + ' failing')"));
+    writeFileSync(join(dir, 'tests/list.txt'), 'a b');
+    const both = await job(dir, ['write', 'tests/list.txt', 'a b=fail'], reported);
+    assert.equal(both.checks[0].after.failed, 1);
+    assert.doesNotMatch(render(both), /FAILED TESTS, EXIT CODE 0/); // the report has said it, with the name
+    assert.match(render(both), /By the report 1 test\(s\) FAILED/);
   });
 
   it('a test class that was deleted leaves its old report file behind, and that is said loudly', async () => {

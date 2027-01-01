@@ -2,6 +2,24 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## 0.7.0 - 2027-01-01
+
+An agent can turn a failing check green without repairing anything. samschotvanger on Reddit listed the ways, we ran each one against 0.6.0, and some were too quiet (#17). When `--allow` holds the code and not the tests, every one that we ran is `out_of_scope` already. This is for the other jobs.
+
+### Added
+
+- `ONLY TESTS OR SETTINGS CHANGED`: a check failed before and passes now, and every changed file is named like a test, a setting or a text. So the patch has to show if something was repaired, or if the check is only easier to pass.
+- `FAILED TESTS, EXIT CODE 0`: a check passes, but its own output names failed tests, as with `npm test || exit 0`.
+- "Look at these first" lists a changed script that a check starts, with the lines that are gone: directly (`node scripts/test.mjs`) or through the scripts in `package.json`. `--test-the-tests` counts such a script as a setting, so it no longer says that the change is used.
+
+### Changed
+
+- More names count as check settings, such as `pytest.ini`, `phpunit.xml`, `.mocharc`, `vite.config`, `composer.json` and `biome.json`, and more as tests: `test.js`, `test-cart.js`, `cart-test.js`.
+- `--test-the-tests` names a second reason when every check stays green without the change: the checks may not be able to fail any more.
+- In `result.json`, each check has the number of `failed` tests next to `tests`.
+
+None of this changes a verdict.
+
 ## 0.6.0 - 2027-01-01
 
 Almost everything new here was asked for by somebody on Reddit. Thank you: Starks1293, SWE-MLE, Feeling_Swimmer3270, Tough_Collar_3473, ThenFishing_No, International_Hawk30, caffeinity_tech, Legitimate_Lime5272 and jborska.
