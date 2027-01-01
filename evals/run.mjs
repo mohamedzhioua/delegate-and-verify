@@ -13,7 +13,7 @@ import { cleanVersion } from '../skills/delegate-and-verify/scripts/prove.mjs';
 import { cleanEnv } from '../skills/delegate-and-verify/scripts/snapshot.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const LINE = 'To hand work to another coding agent, or to get its opinion, use the delegate-and-verify skill.';
+const LINE = 'To hand work to another coding agent, or to get its opinion, use the delegate-and-verify skill. It is not for your own subagents.';
 const [agent, model, extra] = process.argv.slice(2);
 const AGENTS = {
   claude: {

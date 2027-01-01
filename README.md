@@ -82,7 +82,13 @@ In Claude Code:
 
 > Have Codex fix the slug bug. It may only touch `src/` and `test/`. Show me the proof.
 
-In Codex, name the skill, because Codex 0.179 shows its model only the names of skills and not what they are for. Also say that the other agent may see your code. Without that, Codex can refuse to start it:
+In Codex, put this line in the `AGENTS.md` of your project. Codex 0.179 shows its model only the names of skills and not what they are for:
+
+```text
+To hand work to another coding agent, or to get its opinion, use the delegate-and-verify skill. It is not for your own subagents.
+```
+
+With it, the skill started or stayed out correctly in 14 of 14 [test requests](evals/prompts.csv), and in 9 of 14 without it (one run each, `gpt-6-luna` at low effort). Or name the skill yourself. Also say that the other agent may see your code, or Codex can refuse to start it:
 
 > $delegate-and-verify Have Claude fix the slug bug. You may share the files of this repo with Claude.
 
@@ -107,7 +113,7 @@ Exit code 2 means that the command had a mistake, or that the tool cannot handle
 
 **`checks_passed` does not mean the change is correct.** It means what the table says. Read the patch: the last line of the output, `Saved in <folder>`, names the folder with `patch.diff`.
 
-- **Your unfinished work is safe to have.** The saved patch holds only what this job changed.
+- **Your unfinished work is safe to have.** The saved patch holds only what the agent changed for this task, corrections included.
 - **"Failed before, passes now"** is the strongest line. Each check runs before the job too. If all of them passed before, the output says that on their own they do not show that the change works. Then look in the patch for a test that fails without it.
 - **The strongest proof:** write the failing test yourself, then delegate the fix and leave the tests out of `--allow`. If the agent changes the test, the job ends as `out_of_scope`.
 - **"Look at these first"** appears when the agent changed test files or check settings, because a green check means less when the test was edited. It says if a test is new, changed or deleted.

@@ -15,6 +15,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Files that somebody else changed between two jobs are listed. They are not in the patch and not judged.
 - The run folder of a job that can be continued keeps a copy of the files that were not committed, up to 50 MB.
 - `--review` takes the task from `result.json`, and refuses jobs made before 0.5.
+- The README has a line for `AGENTS.md` that makes the skill start in Codex: 14 of 14 test requests right, 9 of 14 without it.
 - The skill says how to undo a job without touching the work of the user, when to wait, and what to do when the repo itself is the problem.
 
 ## 0.4.0 - 2026-12-31
