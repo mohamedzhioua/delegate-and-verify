@@ -6,7 +6,7 @@ import { adapters, commandAdapter } from './adapters/index.mjs';
 import { READ_ON } from './adapters/documented.mjs';
 import { CannotStart, findProgram, watch } from './process.mjs';
 import { prove } from './prove.mjs';
-import { checkFolder, readReview, readResult } from './review.mjs';
+import { checkFolder, readEarlier, readReview, readResult } from './review.mjs';
 import { exitCodeFor, runJob } from './run.mjs';
 import { UsageError, cleanEnv } from './snapshot.mjs';
 
@@ -38,7 +38,8 @@ ${notRunNames()}
   --allow <pattern>      a file, folder or pattern the agent may change, from the repo root; repeat for more
   --check <command>      a command that must exit 0 after the job; repeat for more
   --read-only            ask a question; any changed file is a problem (refused when we know no start that refuses edits)
-  --continue <run folder>  go on in the session of an earlier job (Codex and Claude Code), for a correction
+  --continue <run folder>  go on in the session of an earlier job (Codex and Claude Code), for a correction; the verdict covers the whole task,
+                         and --allow, --check, --model and --effort are taken over unless given again
   --review <run folder>  let the agent named with --to review an earlier job: it gets the task and the patch, not the report,
                          and may not change a file; without a task text, --brief, --allow, --check and --continue
   --cd <folder>          work in this folder (default: here)
@@ -84,15 +85,21 @@ function pickAdapter(to, command) {
   return adapters[to];
 }
 
-// The session of an earlier job, from its result.json.
-function readSession(folder, to, cwd) {
+// The earlier job, from its result.json. What is not given again is taken over from it.
+function readSession(folder, v, cwd) {
+  const { to } = v;
   const old = readResult(folder, 'continue');
   const { id, session } = old.agent ?? {};
   if (!adapters[id]?.canContinue) throw new UsageError(`A job of ${old.agent?.name ?? 'this agent'} cannot be continued. Start a new job and say what is wrong.`);
   if (to && to !== id) throw new UsageError(`That job was done by ${id}, so it cannot continue with ${to}.`);
   if (typeof session !== 'string' || !/^\w[\w-]*$/.test(session)) throw new UsageError('That job has no session to continue. Start a new job.');
   checkFolder(old, cwd, 'Continue');
-  return { to: id, session };
+  const earlier = readEarlier(old, folder);
+  const readOnly = v['read-only'] ?? (v.allow || v.check ? undefined : earlier.readOnly || undefined);
+  return {
+    to: id, session, earlier, readOnly, allow: v.allow ?? (readOnly ? undefined : earlier.scope), checks: v.check ?? (readOnly ? undefined : earlier.checks.map((c) => c.command)),
+    model: v.model ?? old.agent.model ?? undefined, effort: v.effort ?? old.agent.effort ?? undefined,
+  };
 }
 
 function readStdin() {
@@ -105,14 +112,16 @@ const plain = (text) => text.replaceAll('\t', '  ').replace(/[\x00-\x09\x0b-\x1f
 export function render(r) {
   const out = [`Verdict: ${r.verdict}`];
   for (const p of r.problems) out.push(`  - ${p.message}`);
+  for (const note of r.notes) out.push(`  Note: ${note}`);
   if (r.verdict === 'answered') out.push('', readFileSync(r.paths.report, 'utf8').trim());
   if (r.files.length) {
-    out.push('', `Changed ${r.files.length} file(s)${r.readOnly ? '' : r.scope ? `, allowed: ${r.scope.join(', ')}` : ', scope: not limited (no --allow)'}`);
+    out.push('', `Changed ${r.files.length} file(s)${r.changedNow ? ' since before the first job' : ''}${r.readOnly ? '' : r.scope ? `, allowed: ${r.scope.join(', ')}` : ', scope: not limited (no --allow)'}`);
     for (const f of r.files.slice(0, 40)) out.push(`  ${f.change.padEnd(9)} ${f.path}${r.outOfScope.includes(f.path) ? '   <- outside the allowed files' : ''}`);
     if (r.files.length > 40) out.push(`  ... and ${r.files.length - 40} more, all in result.json`);
   }
+  if (r.changedNow?.length) out.push(`  This job changed: ${r.changedNow.slice(0, 20).join(', ')}${r.changedNow.length > 20 ? ` and ${r.changedNow.length - 20} more` : ''}`);
   if (r.checks.length) {
-    out.push('', 'Checks');
+    out.push('', r.task.joined ? 'Checks (before: before the first job)' : 'Checks');
     for (const c of r.checks) out.push(`  ${c.command}: ${c.state}${c.after ? ` (exit ${c.after.exitCode ?? 'none'}, ${c.after.seconds} s, ${c.after.outputLines} lines of output)` : ''}`);
   }
   if (r.lookAtFirst.length) {
@@ -120,6 +129,8 @@ export function render(r) {
     for (const f of r.lookAtFirst) out.push(`  ${f.path}: ${f.why}`);
   }
   const list = (title, names) => { if (names.length) out.push('', title, ...names.slice(0, 20).map((n) => `  ${n}`), ...(names.length > 20 ? [`  ... and ${names.length - 20} more, all in result.json`] : [])); };
+  list('Changed by the agent and also by someone else between the jobs (both are in the patch)', r.task.mixed);
+  list('Changed between the jobs, not by this agent (not in the patch, not judged)', r.task.others);
   list('New files that Git ignores (not in the patch, not compared with --allow)', r.newIgnored);
   list('Changed while the checks ran (not in the patch)', r.changedByChecks);
   if (r.notInspected.length) out.push('', `Not inspected (submodules, nested repos, or files Git was told to stop watching): ${r.notInspected.join(', ')}`);
@@ -170,11 +181,11 @@ async function main(argv) {
     if (action === 'prove') throw new UsageError('--review is only for run.');
     if (rest.length || ['brief', 'allow', 'check', 'continue'].some((name) => v[name] !== undefined)) throw new UsageError('--review writes the task itself and allows no change, so it takes no task text, --brief, --allow, --check or --continue.');
   }
-  const old = v.continue === undefined ? null : readSession(resolve(v.continue), v.to, cwd);
+  const old = v.continue === undefined ? null : readSession(resolve(v.continue), v, cwd);
   if (old && action === 'prove') throw new UsageError('--continue is only for run.');
   const review = v.review === undefined ? null : readReview(resolve(v.review), cwd);
   const adapter = pickAdapter(old?.to ?? v.to, command);
-  const shared = { adapter, model: v.model, effort: v.effort, signal: abort.signal, log };
+  const shared = { adapter, model: (old ?? v).model, effort: (old ?? v).effort, signal: abort.signal, log };
 
   if (action === 'prove') {
     if (rest.length) throw new UsageError(`Unexpected text: ${rest.join(' ')}`);
@@ -191,7 +202,7 @@ async function main(argv) {
   }
   const time = (key) => (v[key] === undefined ? undefined : parseTime(v[key], `--${key}`));
   const result = await runJob({
-    ...shared, brief, cwd, session: old?.session, reviews: review?.folder, allow: v.allow, checks: v.check, readOnly: review ? true : v['read-only'], baseline: !v['no-baseline'],
+    ...shared, brief, cwd, session: old?.session, earlier: old?.earlier, reviews: review?.folder, allow: (old ?? v).allow, checks: old ? old.checks : v.check, readOnly: review ? true : old ? old.readOnly : v['read-only'], baseline: !v['no-baseline'],
     timeoutMs: time('timeout'), silenceMs: time('silence'), checkTimeoutMs: time('check-timeout'), out: v.out,
   });
   if (review) console.log(plain(`Review of ${review.folder}: written by ${review.writer}, verdict ${review.verdict}, reviewed by ${adapter.name}`).replaceAll('\n', ' '));

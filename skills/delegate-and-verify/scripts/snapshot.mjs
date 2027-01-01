@@ -29,16 +29,18 @@ function findGit() {
   }
 }
 
-function git(cwd, args, { env, allowFail = false, stdoutFd } = {}) {
+function git(cwd, args, { env, allowFail = false, stdoutFd, input } = {}) {
   return new Promise((resolve, reject) => {
     const program = findGit();
     const child = spawn(program.file, [...program.args, '-C', cwd, '--no-optional-locks', '-c', 'core.fsmonitor=false', ...args], {
-      env: { ...cleanEnv(), LC_ALL: 'C', ...env }, stdio: ['ignore', stdoutFd ?? 'pipe', 'pipe'], windowsHide: true,
+      env: { ...cleanEnv(), LC_ALL: 'C', ...env }, stdio: [input === undefined ? 'ignore' : 'pipe', stdoutFd ?? 'pipe', 'pipe'], windowsHide: true,
     });
     const out = [];
     const err = [];
     let late = false;
     const timer = setTimeout(() => { late = true; child.kill(); }, SNAPSHOT_LIMIT_MS);
+    child.stdin?.on('error', () => {}); // Git ended early: its exit code says why
+    child.stdin?.end(input);
     child.stdout?.on('data', (chunk) => out.push(chunk));
     child.stderr.on('data', (chunk) => err.push(chunk));
     child.on('error', (error) => {
@@ -96,6 +98,36 @@ export async function takeSnapshot(repo, runDir, name) {
   const env = { ...objectEnv(repo, runDir), GIT_INDEX_FILE: index };
   await git(repo.top, ['-c', 'core.splitIndex=false', '-c', 'core.untrackedCache=false', '-c', 'core.safecrlf=false', '-c', 'advice.addEmbeddedRepo=false', 'add', '-A'], { env });
   return (await git(repo.top, ['write-tree'], { env })).trim();
+}
+
+// A correction is compared with the files from before the first job of its task, or the changes of that job would go unseen.
+// What only the user changed since then is put into that start, so that it is not taken for the agent's work.
+// `earlier` is the state after the last job: the trees `start` and `end`, and the `files` the agent had changed by then.
+export async function startOfTask(repo, runDir, earlier, before) {
+  const env = { ...objectEnv(repo, runDir), GIT_INDEX_FILE: join(runDir, 'index-start') };
+  const own = new Set(earlier.files);
+  const entries = [];
+  const others = [];
+  const mixed = [];
+  if (earlier.end) {
+    const parts = splitZ(await git(repo.top, ['diff', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '-z', earlier.end, before], { env }));
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const [, mode, , object] = parts[i].split(' ');
+      const path = parts[i + 1];
+      if (own.has(path)) { mixed.push(path); continue; }
+      others.push(path);
+      entries.push(`${mode} ${object}\t${path}\0`);
+    }
+  }
+  let { start } = earlier;
+  if (entries.length) {
+    const plain = ['-c', 'core.splitIndex=false', '-c', 'core.untrackedCache=false'];
+    await git(repo.top, [...plain, 'read-tree', start], { env });
+    await git(repo.top, [...plain, 'update-index', '-z', '--index-info'], { env, input: entries.join('') });
+    start = (await git(repo.top, [...plain, 'write-tree'], { env })).trim();
+  }
+  await git(repo.top, ['diff', '--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', start, before], { env }); // fails when a file of the start cannot be read
+  return { start, mixed, others };
 }
 
 // Turns what a user types into a Git pathspec from the repo root. Git does the matching.

@@ -54,8 +54,8 @@ export const paths = (r) => r.files.map((f) => f.path).sort();
 export const patch = (r) => readFileSync(r.paths.patch, 'utf8');
 export const refused = (promise, pattern) => assert.rejects(promise, (e) => e instanceof UsageError && pattern.test(e.message));
 
-// Puts a program with this name on PATH. It writes down how it was started, changes a file unless told not to,
-// prints the given lines, and ends with the given exit code.
+// Puts a program with this name on PATH. It writes down how it was started, adds new.txt (or runs the code in `edits`,
+// or changes nothing when that is false), prints the given lines, and ends with the given exit code.
 export function fake(name, lines, { edits = true, exit = 0 } = {}) {
   const dir = folder();
   const script = join(dir, 'fake.js');
@@ -65,7 +65,7 @@ const args = process.argv.slice(2);
 if (args.at(-1) === '--version') { console.log('1.2.3'); process.exit(0); }
 const file = args.find((a) => a.endsWith('brief.md'));
 fs.writeFileSync(${JSON.stringify(join(dir, 'seen.json'))}, JSON.stringify({ args, stdin: fs.readFileSync(0, 'utf8'), brief: file ? fs.readFileSync(file, 'utf8') : null }));
-if (${edits}) fs.writeFileSync('new.txt', 'x');
+${edits === true ? "fs.writeFileSync('new.txt', 'x');" : edits || ''}
 console.log(${JSON.stringify(lines.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n'))});
 process.exitCode = ${exit};
 `);

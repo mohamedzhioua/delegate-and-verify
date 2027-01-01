@@ -1,9 +1,9 @@
 // One delegated job: baseline checks, snapshot, agent, snapshot, compare, checks, verdict.
 import { createHash, randomUUID } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { SETTINGS, UsageError, changedFiles, cleanEnv, compare, gitState, gitStateChanges, ignoredFiles, openRepo, takeSnapshot, toPattern } from './snapshot.mjs';
+import { SETTINGS, UsageError, changedFiles, cleanEnv, compare, gitState, gitStateChanges, ignoredFiles, openRepo, startOfTask, takeSnapshot, toPattern } from './snapshot.mjs';
 import { CannotStart, NotFound, findProgram, watch } from './process.mjs';
 
 export const SCHEMA = 'delegate-and-verify/1';
@@ -25,25 +25,16 @@ export function exitCodeFor(verdict) {
   return verdict === 'unverified' ? 3 : 1;
 }
 
-// The first lines of the rules that the tool adds to a task.
-const RULES = '\n\n---\nRules for this job:\n';
-
-function footer({ readOnly, allow, checks }) {
+function footer({ readOnly, allow, checks, earlier }) {
   const rules = ['If the repo has an AGENTS.md or CLAUDE.md, read it first and follow it for this job.'];
   if (readOnly) rules.push('Do not change any file. Answer in your final message.');
   else {
-    rules.push(allow ? `Change only files that match: ${allow.join(', ')}` : 'Change only what the task needs.');
+    rules.push(allow ? `Change only files that match: ${allow.join(', ')}${earlier ? '. You may also undo your own earlier changes in other files.' : ''}` : 'Change only what the task needs.');
     if (checks.length) rules.push(`These checks run after you finish, so do not run the full test suite yourself: ${checks.join(' ; ')}`);
     rules.push('End with a short report: what you changed, and anything you could not do.');
   }
   rules.push('Do not stage, commit, switch branch, stash, or change Git settings or hooks.');
-  return `${RULES}${rules.map((r) => `- ${r}`).join('\n')}\n`;
-}
-
-// The task without those rules. They are always the last part, so a similar line in the task itself stays.
-export function withoutRules(text) {
-  const cut = text.lastIndexOf(RULES);
-  return cut === -1 ? text : text.slice(0, cut);
+  return `\n\n---\nRules for this job:\n${rules.map((r) => `- ${r}`).join('\n')}\n`;
 }
 
 const TEST_FILE = { added: 'new test: make sure it fails without the change', deleted: 'test deleted' };
@@ -150,13 +141,15 @@ export function notRunByUs(adapter, job) {
   return `We have not run ${adapter.name}. This command comes from its maker's documentation:\n  ${line}\n  Risk: ${adapter.risk}\n  Docs: ${adapter.docs}`;
 }
 
+const sizeOf = (dir) => readdirSync(dir, { recursive: true, withFileTypes: true }).reduce((sum, f) => sum + (f.isFile() ? statSync(join(f.parentPath ?? f.path, f.name)).size : 0), 0);
+
 const tail = (text, count = 20) => text.trimEnd().split(/\r?\n/).slice(-count).join('\n');
 
 export async function runJob(options) {
   const {
     adapter, brief, cwd = process.cwd(), allow: allowInput = null, checks = [], readOnly = false, baseline = true, withFooter = true,
-    timeoutMs = 60 * 60_000, silenceMs = adapter.plainText ? 0 : 10 * 60_000, checkTimeoutMs = 15 * 60_000, lingerMs,
-    model, effort, session = null, reviews = null, out, signal, log = () => {},
+    keptLimit = 50 * 1024 * 1024, timeoutMs = 60 * 60_000, silenceMs = adapter.plainText ? 0 : 10 * 60_000, checkTimeoutMs = 15 * 60_000, lingerMs,
+    model, effort, session = null, earlier = null, reviews = null, out, signal, log = () => {},
   } = options;
 
   if (process.env[MARKER]) throw new UsageError('This is already inside a delegated job. A delegated agent may not delegate again.');
@@ -170,18 +163,21 @@ export async function runJob(options) {
   if (reviews && out && isInside(out, reviews)) throw new UsageError('--out must not be inside the folder of the job that is reviewed.');
   const { isMine, unlock } = lock(repo.top, timeoutMs + 2 * checks.length * checkTimeoutMs + 10 * 60_000);
   let runDir;
+  let keep = false;
   try {
     runDir = makeRunDir(out);
-    return await job();
+    const result = await job();
+    keep = Boolean(result.task.start);
+    return result;
   } finally {
     unlock();
-    if (runDir) rmSync(join(runDir, 'objects'), { recursive: true, force: true });
-    for (const name of ['before', 'after', 'final']) if (runDir) rmSync(join(runDir, `index-${name}`), { force: true });
+    if (runDir && !keep) rmSync(join(runDir, 'objects'), { recursive: true, force: true });
+    for (const name of ['start', 'before', 'after', 'final']) if (runDir) rmSync(join(runDir, `index-${name}`), { force: true });
   }
 
   async function job() {
     const paths = Object.fromEntries([['brief', 'brief.md'], ['events', adapter.plainText ? 'output.txt' : 'events.jsonl'], ['stderr', 'stderr.txt'], ['report', 'report.md'], ['patch', 'patch.diff'], ['result', 'result.json']].map(([k, v]) => [k, join(runDir, v)]));
-    const text = brief.trimEnd() + (withFooter ? footer({ readOnly, allow, checks }) : '\n');
+    const text = brief.trimEnd() + (withFooter ? footer({ readOnly, allow, checks, earlier }) : '\n');
     if (adapter.takesTaskArgument && Buffer.byteLength(text) > ARGUMENT_LIMIT) throw new UsageError(`The task is too long for an argument ({task}): at most ${ARGUMENT_LIMIT / 1024} KB here.`);
     writeFileSync(paths.brief, text);
     log(`Run folder: ${runDir}`);
@@ -191,14 +187,18 @@ export async function runJob(options) {
     const result = {
       schema: SCHEMA, verdict: null, problems, startedAt: new Date().toISOString(), seconds: 0,
       agent: { id: adapter.id, name: adapter.name, model: model ?? null, effort: effort ?? null, session: null, pid: null, exitCode: null, ended: null, seconds: 0, usage: null },
-      scope: allow, readOnly, folder: cwd, continues: session, reviews, taskSha256: createHash('sha256').update(text).digest('hex'), files: [], outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
+      scope: allow, readOnly, folder: cwd, continues: session, continuesRun: earlier?.folder ?? null, reviews, notes: [], files: [], changedNow: null, outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
+      // What a correction or a review needs. It is written after the agent ended, so the agent could not change it.
+      task: { text: earlier?.text ? `${earlier.text}\n\nMessage ${earlier.jobs + 1} to the same agent:\n\n${brief.trimEnd()}` : brief.trimEnd(), jobs: (earlier?.jobs ?? 0) + 1, joined: false, start: null, end: null, files: [], mixed: [], others: [], git: earlier?.git ?? [] },
     };
+    const { task } = result;
     const startedAt = Date.now();
     const finish = () => {
       result.seconds = Math.round((Date.now() - startedAt) / 100) / 10;
       result.verdict = ORDER.find((code) => problems.some((p) => p.code === code)) ?? (readOnly ? 'answered' : 'checks_passed');
       const greenBefore = result.checks.length && result.checks.every((c) => c.before?.exitCode === 0);
       result.meaning = result.verdict === 'checks_passed' ? `${allow ? PROVES : PROVES_NO_SCOPE}${greenBefore ? `\n${GREEN_BEFORE}` : ''}` : null;
+      if (task.start && !(result.agent.session && adapter.canContinue && sizeOf(join(runDir, 'objects')) <= keptLimit)) task.start = null;
       writeFileSync(`${paths.result}.tmp`, `${JSON.stringify(result, null, 2)}\n`);
       renameSync(`${paths.result}.tmp`, paths.result); // the file exists only when it is complete
       return result;
@@ -213,7 +213,25 @@ export async function runJob(options) {
       return finish();
     }
 
-    if (baseline) {
+    // A correction goes on from the start of its task, and so do its checks.
+    let before;
+    if (earlier?.start) {
+      try {
+        if (existsSync(join(earlier.folder, 'objects'))) cpSync(join(earlier.folder, 'objects'), join(runDir, 'objects'), { recursive: true });
+        before = await takeSnapshot(repo, runDir, 'before');
+        Object.assign(task, await startOfTask(repo, runDir, earlier, before), { joined: true });
+        for (const key of ['mixed', 'others']) task[key] = [...new Set([...earlier[key], ...task[key]])];
+        for (const check of result.checks) check.before = earlier.checks.find((c) => c.command === check.command)?.before ?? null;
+      } catch (error) {
+        log(`The files from before the first job could not be read: ${error.message}`);
+      }
+    }
+    if (earlier && !earlier.readOnly && !task.joined) {
+      result.notes.push(`This correction is judged alone: the files from before the first job are not saved.${earlier.outOfScope.length ? ` That job changed files outside --allow, and they are not judged here: ${earlier.outOfScope.join(', ')}` : ''}`);
+    }
+    if (task.git.length) result.notes.push(`An earlier job of this task changed the Git state, and that is not judged again: ${task.git.join(', ')}`);
+
+    if (baseline && !task.joined) {
       for (const [i, check] of result.checks.entries()) {
         log(`Check before the job: ${check.command}`);
         check.before = await runCheck(check.command, { cwd, logPath: join(runDir, `check-${i + 1}-before.log`), timeoutMs: checkTimeoutMs, signal });
@@ -221,14 +239,14 @@ export async function runJob(options) {
       }
     }
 
-    let before;
     let ignoredBefore;
     try {
-      before = await takeSnapshot(repo, runDir, 'before');
+      if (!task.joined) before = await takeSnapshot(repo, runDir, 'before');
       ignoredBefore = new Set(await ignoredFiles(repo));
     } catch (error) {
       throw new UsageError(`Could not record the state of the repo before the job: ${error.message}`);
     }
+    if (!task.joined && !readOnly) task.start = before; // after a question, the next job is the first one of its task
     const stateBefore = await gitState(repo);
     if (!isMine()) throw new UsageError('Another job started in this repo at the same moment. Run this one again when it has ended.');
 
@@ -256,7 +274,7 @@ export async function runJob(options) {
     await Promise.all([events, stderr].map((s) => new Promise((done) => s.end(done))));
 
     const seen = reader?.seen ?? { session: null, answer: output.trim(), done: true, error: null, usage: null };
-    Object.assign(result.agent, { session: seen.session, pid: r.pid, exitCode: r.exitCode, ended: r.ended, seconds: r.seconds, usage: seen.usage });
+    Object.assign(result.agent, { session: seen.session ?? session, pid: r.pid, exitCode: r.exitCode, ended: r.ended, seconds: r.seconds, usage: seen.usage });
     writeFileSync(paths.report, `${seen.answer}\n`);
 
     if (r.startError) problem('not_started', `${adapter.name} could not be started: ${r.startError}`);
@@ -275,19 +293,26 @@ export async function runJob(options) {
     const moved = gitStateChanges(stateBefore, stateAfter);
     const unsafe = moved.includes(SETTINGS);
     if (moved.length) problem('git_state_changed', `The job changed the Git state: ${moved.join(', ')}.${unsafe ? ' The files were not compared, because a Git setting can start a program.' : ''}`);
+    task.git = [...new Set([...task.git, ...moved])];
     if (unsafe) return finish();
     let after;
     try {
       after = await takeSnapshot(repo, runDir, 'after');
-      Object.assign(result, await compare(repo, runDir, before, after, allow));
-      result.newIgnored = (await ignoredFiles(repo)).filter((path) => !ignoredBefore.has(path));
+      const whole = task.joined && !readOnly;
+      Object.assign(result, await compare(repo, runDir, whole ? task.start : before, after, allow));
+      if (whole) result.changedNow = (await changedFiles(repo, runDir, before, after)).map((f) => f.path);
+      const changed = result.files.map((f) => f.path);
+      Object.assign(task, { end: after, files: readOnly ? [...new Set([...(earlier?.files ?? []), ...changed])] : changed });
+      if (whole) task.mixed = task.mixed.filter((path) => changed.includes(path));
+      result.newIgnored = (await ignoredFiles(repo)).filter((path) => !ignoredBefore.has(path) || earlier?.newIgnored.includes(path));
       result.lookAtFirst = lookAtFirst(result.files);
     } catch (error) {
       problem('unverified', `The state of the repo after the job could not be read, so nothing is proven: ${error.message}`);
       return finish();
     }
     if (result.outOfScope.length) problem('out_of_scope', readOnly ? `${result.outOfScope.length} file(s) changed in a read-only job.` : `${result.outOfScope.length} file(s) changed outside --allow.`);
-    if (!readOnly && !result.files.length) problem('no_change', 'The agent finished, but no file changed.');
+    if (!readOnly && !(result.changedNow ?? result.files).length) problem('no_change', 'The agent finished, but no file changed.');
+    else if (!readOnly && !result.files.length) problem('no_change', 'The files are as they were before the first job.');
     if (problems.length) result.lastLines ??= tail(seen.answer || output); // the claim, next to what happened
     if (readOnly || problems.length) return finish(); // code from a job that went wrong is not run
 

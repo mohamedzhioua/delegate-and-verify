@@ -11,8 +11,8 @@ compatibility: Needs Node 20 or later, Git 2.31 or later, and the other agent in
 
 # Delegate and verify
 
-Delegate the task, read the diff, commit it yourself. Another agent does the work. The tool in this folder starts it, compares the files before and after, runs the checks and
-prints one verdict. You write the task, read the proof and decide. Never judge the job by what the agent says it did.
+Another agent does the work. The tool in this folder starts it, compares the files before and after, runs the checks and prints one
+verdict. You write the task, read the proof and decide. Never judge the job by what the agent says it did.
 
 `<skill>` below is the folder you read this file from, usually one of these: `.agents/skills/delegate-and-verify`,
 `.claude/skills/delegate-and-verify`, the same path in the home folder, or the folder of the Claude Code plugin. If `cli.mjs` is not found there, you used the
@@ -34,39 +34,38 @@ folder in `--allow`: if the agent changes the test, the job ends as `out_of_scop
 
 ## 2. Start it
 
+Start only the agent the user named. If they named none, tell them which one you want to start and that it sends the task and the files
+it reads to its own service, and wait for their yes.
+
 ```bash
 node "<skill>/scripts/cli.mjs" run --to codex --brief <task file> --allow "src/billing/**" --allow "tests/billing/**" --check "npm test"
 ```
-
-**In Codex, the user decides whether this may start.** Codex runs commands in a sandbox without network, and the other agent
-needs the network and its own sign-in. So it has to run outside that sandbox, and it sends the task and the files it reads to its own
-service. Tell the user which agent you want to start and both of these facts. If they named that agent for this task, or said that this repo
-may be shared with it, that is their yes. If not, ask, and wait for the answer. Then request the approval in the `exec_command` call
-that starts the tool (tried with codex-cli 0.179.0):
-
-```text
-sandbox_permissions: "require_escalated"
-justification: "May I start <agent> outside the sandbox? It needs the network and its own sign-in, and it sends the files it reads to its own service."
-```
-
-If the approval is refused, stop and tell the user. Do not look for a way around it and do not change Git settings. Never write that
-they agreed if they did not say so. Without this request the agent is "not found", or Git says that another
-user owns the folder: then run it again with the request.
 
 - `--to`: `codex` or `claude`. `tools` lists more names, such as `copilot` or `opencode`, with what is installed and the risk of each. We have not run
   those: tell the user the risk and ask before you start one. `command` is for any other agent, with its own command after `--`: read that agent's help
   for the option that lets it edit without asking, and ask the user before you use it.
 - `--allow`: every file, folder or pattern it may change. Include the test files if it should write tests.
 - `--check`: a command that must exit 0. Give at least one, or the job can only end as `unverified`.
-- A question or a second opinion: `--read-only`, without `--allow` and `--check`.
+- A question about the code: `--read-only`, without `--allow` and `--check`.
 - Time limit: `--timeout 30m` (default 60m). All options: `--help`.
-- Exit code 2 means the command had a mistake and the agent did not start. Correct it and run it again; it is not a refusal.
+- Exit code 2: the agent did not start. A mistake in the command: correct it and run it again. A message about the repo (merge conflicts,
+  another job): tell the user and change nothing.
 
-**Run it in the background.** A job can take longer than your own command limit, and if the command is killed the agent
-may go on without a verdict. Its first line on stderr names the run folder: `[delegate-and-verify] Run folder: ...`. The job is over when `result.json` exists there.
-If the command is gone and there is no `result.json`, treat the job as failed and look at `git status` yourself.
+**Run it in the background, then wait.** A job can take longer than your own command limit, and if the command is killed the agent
+may go on without a verdict. Until the job ends, change no file in the repo and start nothing that writes there (tests, a formatter, an
+install): it would count as the agent's work. The first line on stderr names the run folder: `[delegate-and-verify] Run folder: ...`. The job is over when
+`result.json` exists there. If the command is gone and there is no `result.json`, treat the job as failed and look at `git status` yourself.
 
-Do not change files in the repo while a job runs: your edits would count as the agent's.
+**Only in Codex: the user decides whether the agent may run outside the sandbox.** The sandbox has no network, and the other agent needs it,
+and its own sign-in. Tell the user so, then request the approval in the `exec_command` call that starts the tool (tried with codex-cli 0.179.0):
+
+```text
+sandbox_permissions: "require_escalated"
+justification: "May I start <agent> outside the sandbox? It needs the network and its own sign-in, and it sends the files it reads to its own service."
+```
+
+If it is refused, stop and tell the user: no way around it, no changed Git settings. Without this request the agent is "not found", or Git
+says that another user owns the folder.
 
 ## 3. Read the verdict
 
@@ -74,17 +73,17 @@ Do not change files in the repo while a job runs: your edits would count as the 
 |---|---|
 | `checks_passed` | Go to step 4. It does not mean the change is correct, and less so when every check passed before the job too. |
 | `unverified` | Nothing shows that it works. Run a check yourself, then step 4. |
-| `checks_failed` | Read the check log in the run folder. Decide between a new job with the error and fixing it yourself. |
-| `out_of_scope` | Files outside `--allow` changed, so the checks did not run. Look at each one before you run anything. |
+| `checks_failed` | Read the check log in the run folder, then step 5. |
+| `out_of_scope` | Files outside `--allow` changed, so the checks did not run. Look at each one. Not needed: send a correction that puts it back. Needed: ask the user, then allow it in the correction. |
 | `git_state_changed` | It staged, committed, switched branch, or changed Git settings or hooks. Tell the user. |
 | `no_change` | It did nothing, whatever it says. Read `report.md` for the reason. |
-| `stalled`, `timed_out`, `stopped` | It was stopped and may have left half a change. Look before you retry. |
+| `stalled`, `timed_out`, `stopped` | It was stopped, and `patch.diff` may hold half a change. Continue that job or undo it (step 5). Do not start a new job on top of it. |
 | `agent_failed`, `not_started` | Read the last lines: often a sign-in or a usage limit. Tell the user. |
 | `answered` | The answer is in the output. Check its claims against the code. |
 
 ## 4. Review the change
 
-Read all of `patch.diff` in the run folder. It holds this job only, not work that was already there.
+Read all of `patch.diff` in the run folder. It holds the whole task, corrections included, but not the work that was already there.
 New ignored files, and files changed while the checks ran, are not in it: the output lists them.
 
 1. Start with "Look at these first": changed tests and check settings can make a check pass for the wrong reason.
@@ -99,17 +98,16 @@ patch and the code before you pass it on or act on it.
 
 - **Good:** tell the user what changed, the verdict and the check results. The tool never commits. You commit only if they asked you to.
 - **Needs a correction:** with Codex or Claude Code, add `--continue <run folder>` instead of `--to`, and write only what is
-  wrong and what must stay. Give `--allow`, `--check`, `--model` and `--effort` again: they are not taken over. With another agent, start a new job.
-  After two failed corrections, stop and tell the user.
-- **Wrong:** ask before you undo anything. The repo may also hold the user's own unfinished work.
+  wrong and what must stay. `--allow`, `--check`, `--model` and `--effort` are taken over, and what you give again replaces the old. The new verdict and
+  `patch.diff` cover the whole task, from before the first job. Claude Code gets no shell here, so it cannot delete
+  or move a file. With another agent, start a new job. After two failed corrections, stop and tell the user.
+- **Wrong:** ask first. Then undo only this task: `git apply -R "<run folder>/patch.diff"`. If a file no longer fits, it changes nothing: tell
+  the user. Ask first about a file that the output calls changed by someone else too. Never use `git checkout`, `restore`, `reset`, `stash` or
+  `clean`: the repo may hold the user's own unfinished work.
 
 Always report the verdict word, the checks with their exit codes, and anything you did not verify.
 
 ## Several tasks
 
-One job at a time, in order. Never start two jobs in the same working tree.
-
-1. Cut the work into tasks that can be reviewed and tested alone. Show the list to the user.
-2. Start the next job only after a good verdict and your review of the last patch.
-3. Commit between jobs only if the user asked you to. If not, go on: each patch holds its own job only.
-4. Stop and tell the user when a job fails twice, or when a task needs a decision that is theirs.
+Never two jobs at once in the same working tree. Cut the work into tasks that can be reviewed and tested alone, and show the list to the user.
+Start the next one only after a good verdict and your review of the last patch. No commit is needed in between: each patch holds its own task.

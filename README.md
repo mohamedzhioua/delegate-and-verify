@@ -215,7 +215,7 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
 | `run ... --allow "src/**" --allow "test/**"` | The files, folders or patterns the agent may change |
 | `run ... --check "npm test" --check "npm run lint"` | Commands that must exit 0 after the job |
 | `run ... --read-only "Why does the login test fail?"` | A question. Any changed file is a problem |
-| `run --continue <run folder> "<correction>"` | Go on in the session of an earlier job, with Codex or Claude Code. It gets its own verdict and its own patch |
+| `run --continue <run folder> "<correction>"` | Go on in the session of an earlier job, with Codex or Claude Code. The new verdict and the patch cover the whole task, from before the first job. The files, checks, model and effort are taken over unless you give them again |
 | `run --review <run folder> --to claude` | [A second opinion](#a-second-opinion) on an earlier job, from the agent you name |
 | `run ... --timeout 30m` | Stop the agent after this time (default 60m) |
 | `run --to <name> ...` | The same with an agent that we have not run. [The names](#which-agent-can-do-the-work) |
@@ -247,6 +247,8 @@ It starts Git, the agent you name, your checks through your shell and, on Window
 - **Claude Code** gets file tools only, no shell, and does not load your user, project or local settings. Settings managed by an organisation still apply.
 - **The agents that we have not run** start with options from their makers' documentation, so that they edit without asking. Some can also run commands, and not all have a sandbox. The tool prints the command and its risk first.
 - **Any other agent** (`--to command`) runs with the options that you give it, and with its own sandbox or none. The tool does not see what it does outside the repo.
+
+After a job that can be continued, the run folder also holds a copy of your files that were not committed, compressed and only up to 50 MB, so that a correction can be compared with the state before the first job. It is in the temporary folder of your computer and is not deleted by the tool.
 
 The tool itself never commits, and `run` keeps its own files outside your repo. The agent and your checks write to it. So does `prove`, which puts its report in the folder you are in, and Git LFS may write to `.git/lfs`.
 
