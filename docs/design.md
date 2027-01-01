@@ -89,6 +89,25 @@ Two Git tree snapshots, one before and one after, compared with `git diff`.
 - Changed test files and check settings (`package.json` scripts, CI files) are listed under "Look at these first", because a
   green check means less when the check itself was edited. The line says if a test file is new, changed or deleted.
 
+## New tests on the old code
+
+`--tests-on-old-code` answers the question that "passed before, passes now" leaves open: would the new tests also pass without the change? The idea came from a
+user. It runs only when every check passed before and after the job, and the job changed tests and other files.
+
+- The copy is the tree from before the task, with the new, changed and deleted test files from after the job. Git writes it from its objects into the run
+  folder. No filter program is started, so Git LFS downloads nothing.
+- Installed packages (`node_modules`, `.venv`, `venv`, `vendor`) are copied when Git ignores them. They are never linked: a check may write there. A link to a
+  package of the same repo leads to the copy of that package, and so do the files in which Python writes the path of an install in place.
+- Both answers can be wrong, so each has a second run:
+  - **The checks fail.** Maybe only because the copy lacks something. So they also run with all files from after the job. Only if they pass there, the
+    new tests need the change.
+  - **The checks pass.** Maybe they do not read the copy at all, but the real project. So they also run without the files that the job changed. Only if they
+    fail there, the warning is given. If the job also changed settings or packages, the old ones may not have started the new tests, so there is no warning.
+- Every run gets a new copy. No single file is deleted in a copy, because a check could have put a link to the real project there.
+- It changes neither the verdict nor the exit code. A test can fail on the old code for a trivial reason, such as a new import. And a job without any new test
+  is `checks_passed` too, so a weak test may not end worse than none.
+- It is an option, because it runs old code against a real database after the new code ran, and because in a refactor the tests should pass on the old code.
+
 ## A second opinion
 
 `run --review <run folder> --to <agent>` starts a read-only job that reviews a finished one, in the same folder of the repo.

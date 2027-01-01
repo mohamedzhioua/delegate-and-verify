@@ -2,6 +2,13 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## 0.6.0 - 2027-01-02
+
+### Added
+
+- `--tests-on-old-code`: do the new tests fail without the change? It puts only the new and changed tests on the files from before the job, in a copy outside the repo, and runs the checks there. Each answer is checked with a second run, so a copy that lacks something is not taken for a good test, and a check that reads the real project gives no wrong alarm. It never changes the verdict. Suggested by Starks1293 on Reddit (#10).
+- "Look at these first" also finds tests named as in .NET, Java, Kotlin, Scala, Swift and PHP, such as `UserTests.cs`, `UserTest.java` and `MyApp.Tests/`.
+
 ## 0.5.0 - 2027-01-01
 
 ### Fixed

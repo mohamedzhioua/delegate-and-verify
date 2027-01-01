@@ -40,6 +40,8 @@ npm test
 No dependencies, Node 20 or later. Every verdict has a test with a fake agent that behaves badly on purpose
 (`tests/fake-agent.mjs`). If you fix a case, add it there first and watch it fail.
 
+If you change `--tests-on-old-code`, try it with real projects too: `node evals/old-code.mjs`. It starts no agent, and skips the languages that are not installed.
+
 If you change the description in `SKILL.md`, test when the skill starts. This runs 14 short requests on your own account:
 
 ```bash
