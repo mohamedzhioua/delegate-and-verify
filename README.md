@@ -114,7 +114,7 @@ Exit code 2 means that the command had a mistake, or that the tool cannot handle
 **`checks_passed` does not mean the change is correct.** It means what the table says. Read the patch: the last line of the output, `Saved in <folder>`, names the folder with `patch.diff`.
 
 - **Your unfinished work is safe to have.** The saved patch holds only what the agent changed for this task, corrections included.
-- **"Failed before, passes now"** is the strongest line. Each check runs before the job too. If all of them passed before, the output says that on their own they do not show that the change works. Then look in the patch for a test that fails without it.
+- **"Failed before, passes now"** is the strongest line. Each check runs before the first job of a task too. If all of them passed before, the output says that on their own they do not show that the change works. Then look in the patch for a test that fails without it.
 - **The strongest proof:** write the failing test yourself, then delegate the fix and leave the tests out of `--allow`. If the agent changes the test, the job ends as `out_of_scope`.
 - **"Look at these first"** appears when the agent changed test files or check settings, because a green check means less when the test was edited. It says if a test is new, changed or deleted.
 - **"Changed while the checks ran"** appears when your checks wrote files. They are not in the patch and do not change the verdict.
@@ -254,7 +254,7 @@ It starts Git, the agent you name, your checks through your shell and, on Window
 - **The agents that we have not run** start with options from their makers' documentation, so that they edit without asking. Some can also run commands, and not all have a sandbox. The tool prints the command and its risk first.
 - **Any other agent** (`--to command`) runs with the options that you give it, and with its own sandbox or none. The tool does not see what it does outside the repo.
 
-After a job that can be continued, the run folder also holds a copy of your files that were not committed, compressed and only up to 50 MB, so that a correction can be compared with the state before the first job. It is in the temporary folder of your computer and is not deleted by the tool.
+After a job with Codex or Claude Code, the run folder also holds a compressed copy of your files that were not committed (up to 50 MB, and again for each correction), so that a correction can be compared with the state before the first job. The run folder is in the temporary folder of your computer, or where `--out` says. The tool does not delete it.
 
 The tool itself never commits, and `run` keeps its own files outside your repo. The agent and your checks write to it. So does `prove`, which puts its report in the folder you are in, and Git LFS may write to `.git/lfs`.
 

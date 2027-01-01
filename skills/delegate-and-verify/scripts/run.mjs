@@ -141,6 +141,7 @@ export function notRunByUs(adapter, job) {
   return `We have not run ${adapter.name}. This command comes from its maker's documentation:\n  ${line}\n  Risk: ${adapter.risk}\n  Docs: ${adapter.docs}`;
 }
 
+const union = (a = [], b = []) => [...new Set([...a, ...b])];
 const sizeOf = (dir) => readdirSync(dir, { recursive: true, withFileTypes: true }).reduce((sum, f) => sum + (f.isFile() ? statSync(join(f.parentPath ?? f.path, f.name)).size : 0), 0);
 
 const tail = (text, count = 20) => text.trimEnd().split(/\r?\n/).slice(-count).join('\n');
@@ -189,11 +190,20 @@ export async function runJob(options) {
       agent: { id: adapter.id, name: adapter.name, model: model ?? null, effort: effort ?? null, session: null, pid: null, exitCode: null, ended: null, seconds: 0, usage: null },
       scope: allow, readOnly, folder: cwd, continues: session, continuesRun: earlier?.folder ?? null, reviews, notes: [], files: [], changedNow: null, outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
       // What a correction or a review needs. It is written after the agent ended, so the agent could not change it.
-      task: { text: earlier?.text ? `${earlier.text}\n\nMessage ${earlier.jobs + 1} to the same agent:\n\n${brief.trimEnd()}` : brief.trimEnd(), jobs: (earlier?.jobs ?? 0) + 1, joined: false, start: null, end: null, files: [], mixed: [], others: [], git: earlier?.git ?? [] },
+      task: {
+        text: earlier?.text ? `${earlier.text}\n\nMessage ${earlier.jobs + 1} to the same agent:\n\n${brief.trimEnd()}` : brief.trimEnd(),
+        jobs: (earlier?.jobs ?? 0) + 1, onlyQuestions: readOnly && (earlier?.onlyQuestions ?? true), joined: false,
+        start: null, end: null, files: earlier?.files ?? [], mixed: [], others: [], byChecks: earlier?.byChecks ?? [], git: earlier?.git ?? [], outOfScope: [], notJudged: earlier?.notJudged ?? [],
+        scope: readOnly ? earlier?.scope ?? null : allow, checks: [],
+      },
     };
     const { task } = result;
     const startedAt = Date.now();
     const finish = () => {
+      if (!readOnly && task.notJudged.length) problem('unverified', `An earlier job changed files outside --allow, and the files from before it are not saved. So nothing shows if they were put back: ${task.notJudged.join(', ')}`);
+      task.outOfScope = readOnly ? union(earlier?.outOfScope, result.outOfScope) : result.outOfScope;
+      task.byChecks = union(task.byChecks, result.changedByChecks);
+      task.checks = readOnly ? earlier?.checks ?? [] : result.checks.map(({ command, before }) => ({ command, before }));
       result.seconds = Math.round((Date.now() - startedAt) / 100) / 10;
       result.verdict = ORDER.find((code) => problems.some((p) => p.code === code)) ?? (readOnly ? 'answered' : 'checks_passed');
       const greenBefore = result.checks.length && result.checks.every((c) => c.before?.exitCode === 0);
@@ -220,14 +230,18 @@ export async function runJob(options) {
         if (existsSync(join(earlier.folder, 'objects'))) cpSync(join(earlier.folder, 'objects'), join(runDir, 'objects'), { recursive: true });
         before = await takeSnapshot(repo, runDir, 'before');
         Object.assign(task, await startOfTask(repo, runDir, earlier, before), { joined: true });
-        for (const key of ['mixed', 'others']) task[key] = [...new Set([...earlier[key], ...task[key]])];
+        task.mixed = union(earlier.mixed, task.mixed);
+        task.others = union(earlier.others, task.others.filter((path) => !earlier.byChecks.includes(path)));
+        if (!earlier.end) result.notes.push('It is not known what the job before this one changed. So changes made between the jobs cannot be told apart: they are in the patch and judged, and some may not be from the agent.');
         for (const check of result.checks) check.before = earlier.checks.find((c) => c.command === check.command)?.before ?? null;
       } catch (error) {
         log(`The files from before the first job could not be read: ${error.message}`);
       }
     }
-    if (earlier && !earlier.readOnly && !task.joined) {
-      result.notes.push(`This correction is judged alone: the files from before the first job are not saved.${earlier.outOfScope.length ? ` That job changed files outside --allow, and they are not judged here: ${earlier.outOfScope.join(', ')}` : ''}`);
+    if (earlier && !task.joined) task.notJudged = union(task.notJudged, earlier.outOfScope);
+    if (earlier && !earlier.onlyQuestions && !task.joined) {
+      result.notes.push('This correction is judged alone, and the patch holds only this job: the files from before the first job are not saved.');
+      task.text += `\n\n(The patch holds only what changed from message ${task.jobs} on.)`;
     }
     if (task.git.length) result.notes.push(`An earlier job of this task changed the Git state, and that is not judged again: ${task.git.join(', ')}`);
 
@@ -249,6 +263,8 @@ export async function runJob(options) {
     if (!task.joined && !readOnly) task.start = before; // after a question, the next job is the first one of its task
     const stateBefore = await gitState(repo);
     if (!isMine()) throw new UsageError('Another job started in this repo at the same moment. Run this one again when it has ended.');
+
+    if (earlier) writeFileSync(join(earlier.folder, 'continued.json'), `${JSON.stringify({ by: runDir })}\n`);
 
     // The agent.
     const reader = adapter.reader?.();
@@ -286,14 +302,14 @@ export async function runJob(options) {
     else if (!seen.done) problem('agent_failed', 'The agent ended without its final message.');
     else if (readOnly && !seen.answer.trim()) problem('agent_failed', 'The agent ended without an answer.');
     if (problems.length) result.lastLines = tail(errors.trim() ? errors : seen.answer || output);
-    if (r.startError) return finish();
+    if (r.startError) { task.end = before; return finish(); }
 
     // What really changed. The Git state comes first: a changed setting could make the next Git command start a program.
     const stateAfter = await gitState(repo);
     const moved = gitStateChanges(stateBefore, stateAfter);
     const unsafe = moved.includes(SETTINGS);
     if (moved.length) problem('git_state_changed', `The job changed the Git state: ${moved.join(', ')}.${unsafe ? ' The files were not compared, because a Git setting can start a program.' : ''}`);
-    task.git = [...new Set([...task.git, ...moved])];
+    task.git = union(task.git, moved);
     if (unsafe) return finish();
     let after;
     try {
@@ -302,8 +318,11 @@ export async function runJob(options) {
       Object.assign(result, await compare(repo, runDir, whole ? task.start : before, after, allow));
       if (whole) result.changedNow = (await changedFiles(repo, runDir, before, after)).map((f) => f.path);
       const changed = result.files.map((f) => f.path);
-      Object.assign(task, { end: after, files: readOnly ? [...new Set([...(earlier?.files ?? []), ...changed])] : changed });
-      if (whole) task.mixed = task.mixed.filter((path) => changed.includes(path));
+      Object.assign(task, { end: after, files: readOnly ? union(earlier?.files, changed) : changed });
+      if (whole) {
+        task.mixed = task.mixed.filter((path) => changed.includes(path));
+        for (const key of ['others', 'byChecks']) task[key] = task[key].filter((path) => !changed.includes(path));
+      }
       result.newIgnored = (await ignoredFiles(repo)).filter((path) => !ignoredBefore.has(path) || earlier?.newIgnored.includes(path));
       result.lookAtFirst = lookAtFirst(result.files);
     } catch (error) {

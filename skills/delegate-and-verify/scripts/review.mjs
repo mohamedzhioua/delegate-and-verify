@@ -1,5 +1,5 @@
 // What a later job reads from the run folder of an earlier one. Nothing is written there.
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { realPath } from './run.mjs';
 import { UsageError } from './snapshot.mjs';
@@ -19,11 +19,20 @@ export function readResult(folder, action) {
 export function readEarlier(old, folder) {
   const tree = (name) => (/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(name) ? name : null);
   const texts = (list) => (Array.isArray(list) ? list.filter((item) => typeof item === 'string') : []);
-  const task = old.task ?? {};
+  const task = old.task ?? { onlyQuestions: old.readOnly === true, outOfScope: old.outOfScope, scope: old.scope, checks: old.checks }; // before 0.5
+  // Another message after an older job would hide what the job in between did.
+  let end = tree(task.end);
+  let next;
+  try { next = JSON.parse(readFileSync(join(folder, 'continued.json'), 'utf8')).by; } catch { /* not continued yet */ }
+  if (typeof next === 'string') {
+    if (existsSync(join(next, 'result.json'))) throw new UsageError(`That job was continued in ${next}. Continue that one.`);
+    end = null; // the job in between was killed, and nobody knows what it changed
+  }
   return {
-    folder, readOnly: old.readOnly === true, text: typeof task.text === 'string' ? task.text : null, jobs: Number.isInteger(task.jobs) ? task.jobs : 1,
-    start: tree(task.start), end: tree(task.end), files: texts(task.files), mixed: texts(task.mixed), others: texts(task.others), git: texts(task.git),
-    scope: Array.isArray(old.scope) ? texts(old.scope) : undefined, checks: Array.isArray(old.checks) ? old.checks.filter((c) => typeof c?.command === 'string') : [], outOfScope: texts(old.outOfScope), newIgnored: texts(old.newIgnored),
+    folder, onlyQuestions: task.onlyQuestions === true, text: typeof task.text === 'string' ? task.text : null, jobs: Number.isInteger(task.jobs) ? task.jobs : 1,
+    start: tree(task.start), end, files: texts(task.files), mixed: texts(task.mixed), others: texts(task.others), byChecks: texts(task.byChecks), git: texts(task.git),
+    outOfScope: texts(task.outOfScope), notJudged: texts(task.notJudged), newIgnored: texts(old.newIgnored),
+    scope: Array.isArray(task.scope) ? texts(task.scope) : null, checks: Array.isArray(task.checks) ? task.checks.filter((c) => typeof c?.command === 'string') : [],
   };
 }
 

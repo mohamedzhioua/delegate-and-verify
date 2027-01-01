@@ -102,7 +102,7 @@ Two Git tree snapshots, one before and one after, compared with `git diff`.
 - The tool does not read or grade the findings, start a correction or run the checks. So `answered` exits 0, also with findings.
 - Refused before the start: a job without a patch, a patch over 200 KB, a job from another folder, and an agent that has no known read-only mode.
 - The task comes from `result.json`, which is written after the writer ended. `brief.md` was there before it, so the writer could have changed it.
-- For a job made with `--continue`, it gets every message and the patch of the whole task.
+- For a job made with `--continue`, it gets every message and the patch of the whole task. If that job was judged alone, the task text says that the patch is only a part.
 
 ## A correction
 
@@ -111,14 +111,19 @@ Two Git tree snapshots, one before and one after, compared with `git diff`.
 - The comparison starts at the files from before the first job. Until 0.4 it started at the files before the correction, and that gave wrong verdicts:
   a file that the first job changed outside `--allow` was gone from the next verdict, and putting it back counted as a new change.
 - The result of a check before the task is taken from the first job too, or a check that the first job broke would count as "failed before, passes now".
-- `--allow`, `--check`, `--model` and `--effort` are taken over. What is given again replaces the old.
+- `--allow`, `--check`, `--model` and `--effort` are taken over and printed before the start. What is given again replaces the old. They are read from
+  `result.json`, so a program that an agent left behind could change them there. On macOS and Linux a file of another user is refused.
 - So the run folder keeps its Git objects, if the agent can be continued and they have at most 50 MB. A correction copies them into its own folder, so each
   run folder is complete without the others.
-- Files that only the user changed between two jobs are put into the start of the task (a Git tree, nothing in the repo). They are listed, but they are not
-  in the patch and not judged. A file that both changed is in the patch, and is listed too.
-- If the start cannot be read, the correction is judged alone, and the output says so.
-- A question in between changes nothing about the start. After a question as the first job, the next job is the start.
-- A commit by an earlier job is not judged again, only named: taking it back would be a change of the Git state too.
+- Files that changed between two jobs, and not by the agent in its job, are put into the start of the task (a Git tree, nothing in the repo). They are
+  listed, but they are not in the patch and not judged. The tool does not know who changed them. Files that an earlier job's checks changed have their own list.
+  A file that the agent changed and that changed again between the jobs is in the patch, and is listed too.
+- A job can be continued once, or the one in between would go unseen: the second try is refused and names the newer job. If that one left no result, or
+  the agent changed a Git setting, nobody knows what it changed. Then everything since counts as the agent's, and a note says so.
+- If the start cannot be read, the correction is judged alone, and a note says so. If it is known that an earlier job changed a file outside `--allow`, the
+  best verdict is then `unverified`.
+- A question in between changes nothing about the start, the files or the checks. After a question as the first job, the next job is the start.
+- A changed Git state (a commit, a hook, a setting) in an earlier job is not judged again, only named: taking it back would be a change of the Git state too.
 
 ## Running the agent
 

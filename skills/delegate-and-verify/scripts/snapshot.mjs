@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { NotFound, findProgram } from './process.mjs';
 
 const SNAPSHOT_LIMIT_MS = 120_000;
+// For every command that writes our copy of the index: a split index would put a part of it into the user's .git.
+const PLAIN_INDEX = ['-c', 'core.splitIndex=false', '-c', 'core.untrackedCache=false'];
 const GIT_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_PREFIX', 'GIT_COMMON_DIR',
   'GIT_LITERAL_PATHSPECS', 'GIT_GLOB_PATHSPECS', 'GIT_NOGLOB_PATHSPECS', 'GIT_ICASE_PATHSPECS'];
 
@@ -96,8 +98,8 @@ export async function takeSnapshot(repo, runDir, name) {
     utimesSync(index, atime, mtime);
   }
   const env = { ...objectEnv(repo, runDir), GIT_INDEX_FILE: index };
-  await git(repo.top, ['-c', 'core.splitIndex=false', '-c', 'core.untrackedCache=false', '-c', 'core.safecrlf=false', '-c', 'advice.addEmbeddedRepo=false', 'add', '-A'], { env });
-  return (await git(repo.top, ['write-tree'], { env })).trim();
+  await git(repo.top, [...PLAIN_INDEX, '-c', 'core.safecrlf=false', '-c', 'advice.addEmbeddedRepo=false', 'add', '-A'], { env });
+  return (await git(repo.top, [...PLAIN_INDEX, 'write-tree'], { env })).trim();
 }
 
 // A correction is compared with the files from before the first job of its task, or the changes of that job would go unseen.
@@ -121,10 +123,12 @@ export async function startOfTask(repo, runDir, earlier, before) {
   }
   let { start } = earlier;
   if (entries.length) {
-    const plain = ['-c', 'core.splitIndex=false', '-c', 'core.untrackedCache=false'];
-    await git(repo.top, [...plain, 'read-tree', start], { env });
-    await git(repo.top, [...plain, 'update-index', '-z', '--index-info'], { env, input: entries.join('') });
-    start = (await git(repo.top, [...plain, 'write-tree'], { env })).trim();
+    await git(repo.top, [...PLAIN_INDEX, 'read-tree', start], { env });
+    await git(repo.top, [...PLAIN_INDEX, 'update-index', '-z', '--index-info'], { env, input: entries.join('') });
+    start = (await git(repo.top, [...PLAIN_INDEX, 'write-tree'], { env })).trim();
+    // A file that became a folder can push out an entry that the agent had changed.
+    const moved = splitZ(await git(repo.top, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', earlier.start, start], { env }));
+    if (moved.some((path) => !others.includes(path))) throw new Error('a file of the agent and a folder of somebody else have the same name');
   }
   await git(repo.top, ['diff', '--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', start, before], { env }); // fails when a file of the start cannot be read
   return { start, mixed, others };

@@ -14,9 +14,8 @@ compatibility: Needs Node 20 or later, Git 2.31 or later, and the other agent in
 Another agent does the work. The tool in this folder starts it, compares the files before and after, runs the checks and prints one
 verdict. You write the task, read the proof and decide. Never judge the job by what the agent says it did.
 
-`<skill>` below is the folder you read this file from, usually one of these: `.agents/skills/delegate-and-verify`,
-`.claude/skills/delegate-and-verify`, the same path in the home folder, or the folder of the Claude Code plugin. If `cli.mjs` is not found there, you used the
-wrong folder: look at the path you read this file from, and run the command again.
+`<skill>` below is the folder you read this file from, for example `.agents/skills/delegate-and-verify` or `.claude/skills/delegate-and-verify`, in
+the repo or in the home folder.
 
 ## 1. Write the task
 
@@ -51,8 +50,7 @@ node "<skill>/scripts/cli.mjs" run --to codex --brief <task file> --allow "src/b
 - Exit code 2: the agent did not start. A mistake in the command: correct it and run it again. A message about the repo (merge conflicts,
   another job): tell the user and change nothing.
 
-**Run it in the background, then wait.** A job can take longer than your own command limit, and if the command is killed the agent
-may go on without a verdict. Until the job ends, change no file in the repo and start nothing that writes there (tests, a formatter, an
+**Run it in the background, then wait.** A job can take longer than your own command limit, and a killed command gives no verdict. Until the job ends, change no file in the repo and start nothing that writes there (tests, a formatter, an
 install): it would count as the agent's work. The first line on stderr names the run folder: `[delegate-and-verify] Run folder: ...`. The job is over when
 `result.json` exists there. If the command is gone and there is no `result.json`, treat the job as failed and look at `git status` yourself.
 
@@ -74,7 +72,7 @@ says that another user owns the folder.
 | `checks_passed` | Go to step 4. It does not mean the change is correct, and less so when every check passed before the job too. |
 | `unverified` | Nothing shows that it works. Run a check yourself, then step 4. |
 | `checks_failed` | Read the check log in the run folder, then step 5. |
-| `out_of_scope` | Files outside `--allow` changed, so the checks did not run. Look at each one. Not needed: send a correction that puts it back. Needed: ask the user, then allow it in the correction. |
+| `out_of_scope` | Files outside `--allow` changed, so the checks did not run. Look at each one. Not needed: a correction puts it back. Needed: ask the user, then give the longer `--allow` list in the correction. |
 | `git_state_changed` | It staged, committed, switched branch, or changed Git settings or hooks. Tell the user. |
 | `no_change` | It did nothing, whatever it says. Read `report.md` for the reason. |
 | `stalled`, `timed_out`, `stopped` | It was stopped, and `patch.diff` may hold half a change. Continue that job or undo it (step 5). Do not start a new job on top of it. |
@@ -83,7 +81,7 @@ says that another user owns the folder.
 
 ## 4. Review the change
 
-Read all of `patch.diff` in the run folder. It holds the whole task, corrections included, but not the work that was already there.
+Read all of `patch.diff` in the run folder. It does not hold the work that was already there.
 New ignored files, and files changed while the checks ran, are not in it: the output lists them.
 
 1. Start with "Look at these first": changed tests and check settings can make a check pass for the wrong reason.
@@ -97,13 +95,13 @@ patch and the code before you pass it on or act on it.
 ## 5. Decide
 
 - **Good:** tell the user what changed, the verdict and the check results. The tool never commits. You commit only if they asked you to.
-- **Needs a correction:** with Codex or Claude Code, add `--continue <run folder>` instead of `--to`, and write only what is
-  wrong and what must stay. `--allow`, `--check`, `--model` and `--effort` are taken over, and what you give again replaces the old. The new verdict and
-  `patch.diff` cover the whole task, from before the first job. Claude Code gets no shell here, so it cannot delete
-  or move a file. With another agent, start a new job. After two failed corrections, stop and tell the user.
-- **Wrong:** ask first. Then undo only this task: `git apply -R "<run folder>/patch.diff"`. If a file no longer fits, it changes nothing: tell
-  the user. Ask first about a file that the output calls changed by someone else too. Never use `git checkout`, `restore`, `reset`, `stash` or
-  `clean`: the repo may hold the user's own unfinished work.
+- **Needs a correction:** with Codex or Claude Code, give `--continue <run folder>` of the last job of this task instead of `--to`, and write only
+  what is wrong and what must stay. `--allow`, `--check`, `--model` and `--effort` are taken over; one that you give replaces the old one
+  completely. The new verdict and `patch.diff` cover the whole task, unless a note says "judged alone". Claude Code gets no shell here, so it cannot
+  delete or move a file. With another agent, start a new job. After two failed corrections, stop and tell the user.
+- **Wrong:** ask first. Then undo only this task: `git -C "$(git rev-parse --show-toplevel)" apply -R "<run folder>/patch.diff"`. If a file no
+  longer fits, it changes nothing: tell the user. Ask about each file that the output lists as changed between the jobs, and after "judged alone" undo
+  the earlier patches too. Never use `git checkout`, `restore`, `reset`, `stash` or `clean`: the repo may hold the user's own unfinished work.
 
 Always report the verdict word, the checks with their exit codes, and anything you did not verify.
 

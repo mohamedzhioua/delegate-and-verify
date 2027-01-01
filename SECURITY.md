@@ -16,6 +16,7 @@ It catches an agent that is wrong. It is not a security wall against an agent th
 
 - `--allow` finds a change outside the list after the job. It does not prevent it.
 - Your `--check` commands run the code the agent just wrote, as you, with your network, files and tokens. Use a container for work you do not trust.
+- `--continue` takes the checks over from `result.json` of the earlier job and prints them before it starts. A program that an agent left behind could change that file. Give `--check` again if you do not trust the agent.
 - The agent you name sends what it reads to its own service, under your account with that service.
 
 The known tricks are tests in [`tests/tricks.test.mjs`](tests/tricks.test.mjs). What the tool cannot see is listed in the [README](README.md#limits).

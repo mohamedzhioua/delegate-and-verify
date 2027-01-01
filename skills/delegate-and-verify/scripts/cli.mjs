@@ -95,11 +95,11 @@ function readSession(folder, v, cwd) {
   if (typeof session !== 'string' || !/^\w[\w-]*$/.test(session)) throw new UsageError('That job has no session to continue. Start a new job.');
   checkFolder(old, cwd, 'Continue');
   const earlier = readEarlier(old, folder);
-  const readOnly = v['read-only'] ?? (v.allow || v.check ? undefined : earlier.readOnly || undefined);
-  return {
-    to: id, session, earlier, readOnly, allow: v.allow ?? (readOnly ? undefined : earlier.scope), checks: v.check ?? (readOnly ? undefined : earlier.checks.map((c) => c.command)),
-    model: v.model ?? old.agent.model ?? undefined, effort: v.effort ?? old.agent.effort ?? undefined,
-  };
+  const readOnly = v['read-only'] ?? (!v.allow && !v.check && earlier.onlyQuestions);
+  const known = { model: old.agent.model, effort: old.agent.effort, ...(readOnly ? {} : { allow: earlier.scope, check: earlier.checks.map((c) => c.command) }) };
+  const taken = Object.entries(known).filter(([name, value]) => v[name] === undefined && value?.length);
+  const words = taken.flatMap(([name, value]) => [value].flat().map((one) => `--${name} ${one}`));
+  return { to: id, session, earlier, readOnly, ...v, ...Object.fromEntries(taken), takenOver: words.length ? `Taken over from ${folder}: ${words.join(' ')}` : null };
 }
 
 function readStdin() {
@@ -129,8 +129,9 @@ export function render(r) {
     for (const f of r.lookAtFirst) out.push(`  ${f.path}: ${f.why}`);
   }
   const list = (title, names) => { if (names.length) out.push('', title, ...names.slice(0, 20).map((n) => `  ${n}`), ...(names.length > 20 ? [`  ... and ${names.length - 20} more, all in result.json`] : [])); };
-  list('Changed by the agent and also by someone else between the jobs (both are in the patch)', r.task.mixed);
-  list('Changed between the jobs, not by this agent (not in the patch, not judged)', r.task.others);
+  list('Changed by the agent, and then again between the jobs (both are in the patch)', r.task.mixed);
+  list('Changed between the jobs, it is not known by whom (not in the patch, not judged)', r.task.others);
+  list('Changed while the checks of an earlier job ran (not in the patch)', r.task.byChecks.filter((path) => !r.changedByChecks.includes(path)));
   list('New files that Git ignores (not in the patch, not compared with --allow)', r.newIgnored);
   list('Changed while the checks ran (not in the patch)', r.changedByChecks);
   if (r.notInspected.length) out.push('', `Not inspected (submodules, nested repos, or files Git was told to stop watching): ${r.notInspected.join(', ')}`);
@@ -200,9 +201,10 @@ async function main(argv) {
   if (v.brief) {
     try { brief = v.brief === '-' ? readStdin() : readFileSync(v.brief, 'utf8'); } catch { throw new UsageError(`Could not read the task file ${v.brief}.`); }
   }
+  if (old?.takenOver) log(plain(old.takenOver));
   const time = (key) => (v[key] === undefined ? undefined : parseTime(v[key], `--${key}`));
   const result = await runJob({
-    ...shared, brief, cwd, session: old?.session, earlier: old?.earlier, reviews: review?.folder, allow: (old ?? v).allow, checks: old ? old.checks : v.check, readOnly: review ? true : old ? old.readOnly : v['read-only'], baseline: !v['no-baseline'],
+    ...shared, brief, cwd, session: old?.session, earlier: old?.earlier, reviews: review?.folder, allow: (old ?? v).allow, checks: (old ?? v).check, readOnly: review ? true : old ? old.readOnly : v['read-only'], baseline: !v['no-baseline'],
     timeoutMs: time('timeout'), silenceMs: time('silence'), checkTimeoutMs: time('check-timeout'), out: v.out,
   });
   if (review) console.log(plain(`Review of ${review.folder}: written by ${review.writer}, verdict ${review.verdict}, reviewed by ${adapter.name}`).replaceAll('\n', ' '));

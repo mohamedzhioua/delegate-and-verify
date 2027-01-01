@@ -57,7 +57,7 @@ describe('--continue', { concurrency: 4 }, () => {
 
       const next = await run(dir, ['--continue', first.runDir, 'not like that'], fake(id, lines, { edits: false }));
       assert.equal(next.result.verdict, 'no_change', next.stdout + next.stderr); // this job did nothing, whatever the first one did
-      const again = await run(dir, ['--continue', first.runDir, '--effort', 'low', 'not like that'], p);
+      const again = await run(dir, ['--continue', next.runDir, '--effort', 'low', 'not like that'], p);
       assert.equal(again.result.continues, 'abc-1');
       const { args } = p.seen();
       assert.equal(args[args.indexOf('abc-1') - 1], id === 'codex' ? 'resume' : '--resume');

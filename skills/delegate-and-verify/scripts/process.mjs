@@ -81,7 +81,12 @@ export function watch({ file, args, cwd, env, shell = false, input, timeoutMs, s
     let doneAt = null;
     let ended = null;
     let settled = false;
-    const child = spawn(file, args ?? [], { cwd, env, shell, stdio: ['pipe', 'pipe', 'pipe'], detached: !isWindows, windowsHide: true });
+    let child;
+    try {
+      child = spawn(file, args ?? [], { cwd, env, shell, stdio: ['pipe', 'pipe', 'pipe'], detached: !isWindows, windowsHide: true });
+    } catch (error) { // a damaged program on Windows, for example: no 'error' event comes for it
+      return resolvePromise({ ended: 'exit', seconds: 0, pid: null, exitCode: null, startError: error.message });
+    }
     const reader = lines((line) => onLine?.(line));
 
     const stop = (why) => {
