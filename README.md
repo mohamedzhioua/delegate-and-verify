@@ -42,6 +42,8 @@ Last lines from the agent
 | it changed a file that you did not allow | `out_of_scope`, with the name |
 | a check is red | `checks_failed`, with the last lines of the log |
 | it updated 7 of 10 files | [`incomplete`](#is-the-work-only-partly-done), with the other 3 |
+| it repaired nothing and changed only the tests or the test settings | `ONLY TESTS OR SETTINGS CHANGED` |
+| it hid a failing test, as in `npm test \|\| exit 0` | `FAILED TESTS, EXIT CODE 0` |
 | it made a test easier | the old line that is gone, under ["Look at these first"](#reading-the-output) |
 | its new test would pass without the fix too | ["PASSES THERE TOO"](#are-the-tests-any-good), with `--test-the-tests` |
 | it skipped or deleted a test | fewer tests than before, or [the names](#which-tests-are-lost) with `--test-report` |
@@ -132,8 +134,9 @@ Exit code 2 means that the command had a mistake, or that the tool cannot handle
 - **Your unfinished work is safe to have.** The saved patch holds only what the agent changed for this task, corrections included.
 - **"Failed before, passes now"** is the strongest line. Each check runs before the first job of a task too. If all of them passed before, the output says that on their own they do not show that the change works. Then look in the patch for a test that fails without it, or [let the tool try it](#are-the-tests-any-good).
 - **The strongest proof:** write the failing test yourself, then delegate the fix and leave the tests out of `--allow`. If the agent changes the test, the job ends as `out_of_scope`.
-- **"Look at these first"** appears when the agent changed test files or check settings, because a green check means less when the test was edited. It says if a test is new, changed or deleted, and shows the lines that are gone from an old test. That is where an assertion gets looser without a word.
+- **"Look at these first"** appears when the agent changed test files, check settings or a script that your check starts, because a green check means less when the test was edited. It says if a test is new, changed or deleted, and shows the lines that are gone from an old test or script. That is where an assertion gets looser without a word.
 - **A check that fails shows its last lines,** straight from its log and not from an agent (only stack lines are left out). So does a check that failed before and passes now, because it may have failed for another reason than you think.
+- **`ONLY TESTS OR SETTINGS CHANGED`** means that a check turned green although no code file changed. That is fine when the test was wrong. Otherwise nothing was repaired. **`FAILED TESTS, EXIT CODE 0`** means that the check passes while its own output names failed tests. Both are warnings and do not change the verdict. To be sure, give `--allow "src/**"`: then such a job ends as `out_of_scope`.
 - **`38 tests ran, 41 before`:** the tool reads the number of tests from the output of the usual test runners and warns when it fell. An output that it does not know gives no number. [By name](#which-tests-are-lost) is better.
 - **Files that Git ignores,** such as `.env`, are not in the patch. If the job changed, deleted or added one, its name is listed. Ignored folders are not looked into.
 - **"Changed while the checks ran"** appears when your checks wrote files. They are not in the patch and do not change the verdict.
@@ -316,6 +319,7 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
   - changes inside folders that Git ignores, or outside the repo
   - a change that was undone, or an edit of the same size with the old file time put back
   - a change of line endings that Git converts anyway
+  - what a script loads: it names a changed script that your check starts, but not the files that this script starts, and not what a Makefile runs
 - **It only lists** ignored files that are new, changed or deleted, submodules, nested repos and files Git was told to stop watching. They are not compared with `--allow`.
 - **Stopping an agent** also stops its child processes, but a process that the agent detached on purpose can stay open. On Windows, so can a program that starts in the very moment of the stop. The tool does not search for it, because a search could stop a program of yours.
 - **`--test-the-tests` can run each check up to 14 more times,** also with old code, against the same database and ports as always. What a check does outside its folder, such as `pip install -e .` or `docker compose up`, happens again too. Each trial runs once, so a test that fails now and then can mislead. Ctrl+C in this step ends only this step. In a check made of two commands (`tsc && vitest`) the second may never start: give two `--check` instead.

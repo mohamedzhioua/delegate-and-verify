@@ -134,8 +134,8 @@ const some = (names, most = 20) => `${names.slice(0, most).join(', ')}${names.le
 
 const WHY_NOT = {
   copy: (c) => `It ${c.control ? `also fails in a copy of the files from after the job (exit ${c.control.exitCode ?? 'none'}). So the reason may be the copy: it has no other file that Git ignores (.env, build output), it is no Git repo, and a port or a database may be in use. Log: ${c.control.log}` : 'did not end by itself.'}`,
-  'not from the copy': () => 'It passes there, and still passes when the changed files are taken away. So it does not read them from the copy (a link to the installed project, a fixed path), or it does not use them.',
-  'new settings': () => 'It passes there, but the job also changed settings or packages of the project, and with the old ones the new tests may not have run.',
+  'not from the copy': () => 'It passes there, and still passes when the changed files are taken away. So it does not read them from the copy (a link to the installed project, a fixed path), it does not use them, or it cannot fail any more.',
+  'new settings': () => 'It passes there, but the job also changed settings, packages or a file that the check starts, and with the old ones the new tests may not have run.',
   'nothing to take away': () => 'It passes there, but nothing could be taken away to make sure that the check reads the copy.',
   'fewer tests': (c) => `It passes there, but only ${c.run.tests} tests ran in the copy. Some may be skipped there, for example without a file that Git ignores (.env).`,
   time: () => 'It ran out of time (--check-timeout).',

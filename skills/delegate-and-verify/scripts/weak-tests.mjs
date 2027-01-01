@@ -83,7 +83,7 @@ export async function testTheTests({ repo, runDir, place, start, after, checks, 
       if (green?.checks.some((r) => r.exitCode !== 0)) return no('in the copy, a check fails with the whole change too');
       if (green?.checks.some((r, i) => r.tests !== null && r.tests < (checks[i].after.tests ?? 0))) return no('fewer tests ran in the copy than in your folder');
       const red = await withoutCode();
-      if (red?.checks.every((r) => r.exitCode === 0)) return no('every check still passes when all changed files are taken away, so no check reads them from the copy');
+      if (red?.checks.every((r) => r.exitCode === 0)) return no('every check still passes when all changed files are taken away: the checks do not read them from the copy, or they cannot fail any more');
       const state = no(null);
       const end = Date.now() + partsMs;
       for (const [i, part] of parts.slice(0, MOST_PARTS).entries()) {
