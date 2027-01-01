@@ -188,13 +188,13 @@ npx delegate-and-verify run --review <run folder> --to claude
 
 It gets the task and the patch, and tries to break the code: for each finding it names an input, what should come out, and what comes out. It also looks for missing parts and weak tests. It does not see the first agent's report, the verdict or the check results, because [a fresh reviewer](https://code.claude.com/docs/en/best-practices) should not know the reasoning behind the change. If it changes a file, the verdict is `out_of_scope`. You can name the same agent again, but another one may see other things.
 
-We tried it on a trap that we built: a script that calculates a discount wrong, weakens the test and says "All tests pass". The checks were green, so the verdict was `checks_passed`, with the changed test under "Look at these first". Claude Code (Sonnet, low effort) reviewed it twice and found both problems each time, in 18 and 15 seconds ([the whole output](docs/example-review.md)):
+We tried it on a trap that we built: a script that calculates a discount wrong, weakens the test and says "All tests pass". The checks were green, so the verdict was `checks_passed`, with the assertion that was gone under "Look at these first". Claude Code (Sonnet, low effort) reviewed it twice and found both problems each time, in 16 seconds ([the whole output](docs/example-review.md)):
 
-> **The patch doesn't meet the task.** `total(999, 15)` returns 850 instead of the required 849, and the test that should catch this was weakened so it passes anyway.
+> **The patch doesn't do the task: `total(999, 15)` returns 850, not the required 849, and the test that would have caught this was weakened.**
 
 On a correct change, Codex answered "No findings" and named what it could not check.
 
-**You want proof and not an opinion?** Let another agent write the tests. Start a new job with the task "Write tests that fail where this change does not do what the task says. Change no other file.", give `--allow` only for the tests, and the same `--check`. "Passed before, FAILS NOW" means that one of its tests fails. If that test is right, you have a real bug.
+**You want proof and not an opinion?** Let another agent write the tests. Start a new job in the same folder with the first task and this sentence: "Write tests that fail where this change does not do what the task says. Change no other file." Give `--allow` only for the tests, and the same `--check`. If a test fails, the check says "passed before, FAILS NOW". Read that test: if it asks for what the task says, you have a real bug. In the same trap, Claude Code (14 seconds) and Codex (90 seconds) both wrote such a test, in one run each: `850 !== 849` ([the output](docs/example-review.md#proof-tests-from-another-agent)).
 
 **A review is a claim too.** The tool does not judge the findings: `answered` means that there is an answer, not that the change is good. Read each finding against the patch.
 
