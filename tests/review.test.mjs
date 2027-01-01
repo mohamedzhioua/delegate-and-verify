@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, 
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { commandAdapter } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
+import { render } from '../skills/delegate-and-verify/scripts/cli.mjs';
 import { checkFolder, readReview } from '../skills/delegate-and-verify/scripts/review.mjs';
 import { CHECK, fake, folder, git, job, makeRepo, refused, run } from './helpers.mjs';
 
@@ -104,18 +105,33 @@ describe('--review', { concurrency: 4 }, () => {
 });
 
 describe('look at these first', () => {
-  it('says if a test file is new, changed or deleted', async () => {
+  it('keeps the warning about Git rules in a test folder, and knows files that hold what a test expects', async () => {
     const dir = makeRepo();
-    mkdirSync(join(dir, 'tests'));
-    for (const name of ['changed', 'gone']) writeFileSync(join(dir, `tests/${name}.js`), '1\n');
+    mkdirSync(join(dir, 'tests/testdata'), { recursive: true });
+    for (const name of ['.gitignore', 'testdata/out.golden']) writeFileSync(join(dir, 'tests', name), 'old\n');
     git(dir, 'add', '-A');
     git(dir, 'commit', '-qm', 'tests');
-    const script = "const fs = require('fs'); fs.writeFileSync('tests/new.js', '1'); fs.writeFileSync('tests/changed.js', '22'); fs.rmSync('tests/gone.js')";
+    const r = await job(dir, ['write', 'tests/.gitignore', '*.js\n', 'tests/testdata/out.golden', 'new\n', 'src/__mocks__/a.js', '1', 'app/fixtures/page.tsx', '1']);
+    assert.deepEqual(Object.fromEntries(r.lookAtFirst.map((f) => [f.path, f.why])), {
+      'tests/.gitignore': 'Git rules changed: files may be hidden from this report',
+      'tests/testdata/out.golden': 'data for tests changed, 1 old line(s) are gone: a green check may mean less',
+      'src/__mocks__/a.js': 'new data for tests',
+    });
+  });
+
+  it('says if a test file is new, changed or deleted, and shows the old lines that are gone', async () => {
+    const dir = makeRepo();
+    mkdirSync(join(dir, 'tests'));
+    for (const name of ['changed', 'gone']) writeFileSync(join(dir, `tests/${name}.js`), 'moved();\n\nassert.equal(total(999, 15), 849);\nlast();\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'tests');
+    const script = "const fs = require('fs'); fs.writeFileSync('tests/new.js', '1'); fs.writeFileSync('tests/changed.js', 'assert.ok(total(999, 15) > 0);\\nlast();\\n  moved();\\n'); fs.rmSync('tests/gone.js')";
     const r = await job(dir, [], { adapter: commandAdapter([process.execPath, '-e', script]) });
     assert.deepEqual(Object.fromEntries(r.lookAtFirst.map((f) => [f.path, f.why])), {
       'tests/new.js': 'new test: make sure it fails without the change',
-      'tests/changed.js': 'existing test changed: a green check may mean less',
+      'tests/changed.js': 'existing test changed, 1 old line(s) are gone: a green check may mean less',
       'tests/gone.js': 'test deleted',
     });
+    assert.match(render(r), /a green check may mean less\n {4}\| - assert\.equal\(total\(999, 15\), 849\);\n {2}tests\/|a green check may mean less\n {4}\| - assert\.equal\(total\(999, 15\), 849\);\n\n/); // the line that only moved is not in it
   });
 });

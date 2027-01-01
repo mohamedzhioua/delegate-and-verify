@@ -35,11 +35,11 @@ ${notRunNames()}
                          or command (any other agent: put its command after --; {brief} is the task file, {task} the task itself)
   "<task>"               the task as text, or:
   --brief <file>         the task from a file (- reads it from stdin)
-  --allow <pattern>      a file, folder or pattern the agent may change, from the repo root; repeat for more
+  --allow <pattern>      a file, folder or pattern the agent may change, from the repo root; repeat for more. * ** and ? are special, [ ] are not
   --check <command>      a command that must exit 0 after the job; repeat for more
   --read-only            ask a question; any changed file is a problem (refused when we know no start that refuses edits)
   --continue <run folder>  go on in the session of an earlier job (Codex and Claude Code), for a correction; the verdict covers the whole task,
-                         and --allow, --check, --model and --effort are taken over unless given again (--read-only too, while there
+                         and --allow, --must-change, --check, --test-report, --test-the-tests, --model and --effort are taken over unless given again (--read-only too, while there
                          were only questions)
   --review <run folder>  let the agent named with --to review an earlier job: it gets the task and the patch, not the report,
                          and may not change a file; without a task text, --brief, --allow, --check and --continue
@@ -47,6 +47,17 @@ ${notRunNames()}
   --timeout <time>       stop the agent after this long (default 60m)
   --silence <time>       stop the agent when it prints nothing for this long (default 10m for Codex and Claude Code, off for all others; 0 = off)
   --check-timeout <time> stop one check after this long (default 15m)
+  --must-change <pattern>  a file, folder or pattern of which every file must be changed by the job; repeat for more. One that is as it was
+                         makes the verdict incomplete
+  --test-report <path>   the JUnit XML file (or the folder with them) that your checks write: tests that passed before the job and are
+                         skipped or gone now are listed by name; repeat for more
+  --test-the-tests       when all is green, run the checks again in a copy outside the repo: the new tests on the old code, the old tests
+                         on the new code, and the change with one part taken back at a time (at most 10). It never changes the verdict.
+                         It copies the installed packages and can run every check 14 more times. What a check does outside its folder
+                         (a database, an install) happens again too
+  --worktree             do the whole job in a copy of the project in the run folder, with your uncommitted files and the installed packages.
+                         So you can go on working in your folder, or start a second job. You take the patch over with git apply
+  --bring <path>         with --worktree: also copy this file or folder that Git ignores, such as .env; repeat for more
   --no-baseline          do not run the checks before the job
   --model, --effort      passed to the agent (refused when we know no option for it)
   --out <folder>         where to save the run (default: a new temporary folder)
@@ -56,14 +67,14 @@ prove: run five small real jobs with one agent in a temporary repo and write a r
   --to, --model, --effort, --out <file>, --name <agent name, for "command">
 
 Verdicts (exit code): checks_passed, answered (0); unverified (3);
-  no_change, out_of_scope, checks_failed, git_state_changed, agent_failed, stalled, timed_out, stopped, not_started (1);
+  no_change, incomplete, out_of_scope, checks_failed, git_state_changed, agent_failed, stalled, timed_out, stopped, not_started (1);
   a mistake in the command, or a repo this tool cannot handle (2, and the agent was not started).
 `;
 
 const OPTIONS = {
   to: { type: 'string' }, brief: { type: 'string' }, allow: { type: 'string', multiple: true }, check: { type: 'string', multiple: true },
   'read-only': { type: 'boolean' }, cd: { type: 'string' }, timeout: { type: 'string' }, silence: { type: 'string' }, 'check-timeout': { type: 'string' },
-  'no-baseline': { type: 'boolean' }, model: { type: 'string' }, effort: { type: 'string' }, out: { type: 'string' }, name: { type: 'string' },
+  'no-baseline': { type: 'boolean' }, 'must-change': { type: 'string', multiple: true }, 'test-report': { type: 'string', multiple: true }, 'test-the-tests': { type: 'boolean' }, worktree: { type: 'boolean' }, bring: { type: 'string', multiple: true }, model: { type: 'string' }, effort: { type: 'string' }, out: { type: 'string' }, name: { type: 'string' },
   continue: { type: 'string' }, review: { type: 'string' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
 };
 
@@ -96,12 +107,16 @@ function readSession(folder, v, cwd) {
   if (typeof session !== 'string' || !/^\w[\w-]*$/.test(session)) throw new UsageError('That job has no session to continue. Start a new job.');
   checkFolder(old, cwd, 'Continue');
   const earlier = readEarlier(old, folder);
+  if (v.worktree && !old.worktree) throw new UsageError('That job ran in your folder, and --continue goes on there, so --worktree does not apply.');
+  if (v.bring) throw new UsageError('--bring is only for the first job of a --worktree.');
   const readOnly = v['read-only'] ?? (!v.allow && !v.check && earlier.onlyQuestions);
-  const known = { model: old.agent.model, effort: old.agent.effort, ...(readOnly ? {} : { allow: earlier.scope, check: earlier.checks.map((c) => c.command) }) };
+  const known = { model: old.agent.model, effort: old.agent.effort, ...(readOnly ? {} : { allow: earlier.scope, 'must-change': earlier.mustChange, check: earlier.checks.map((c) => c.command), ...(v['no-baseline'] ? {} : { 'test-report': earlier.testReports }) }) };
   const taken = Object.entries(known).filter(([name, value]) => v[name] === undefined && value?.length);
   const words = taken.flatMap(([name, value]) => [value].flat().map((one) => `--${name} ${one}`));
+  const again = !readOnly && earlier.testTheTests && !v['test-the-tests'];
+  if (again) words.push('--test-the-tests');
   if (readOnly && !v['read-only']) words.push('--read-only (give --allow or --check for a job that may change files)');
-  return { to: id, session, earlier, readOnly, ...v, ...Object.fromEntries(taken), takenOver: words.length ? `Taken over from ${folder}: ${words.join(' ')}` : null };
+  return { to: id, session, earlier, readOnly, folder: old.folder, copy: old.worktree ?? false, ...v, ...Object.fromEntries(taken), testTests: again || v['test-the-tests'], takenOver: words.length ? `Taken over from ${folder}: ${words.join(' ')}` : null };
 }
 
 function readStdin() {
@@ -111,10 +126,91 @@ function readStdin() {
 // Text from the agent may hold codes that move the cursor or clear the screen, and so fake a verdict.
 const plain = (text) => text.replaceAll('\t', '  ').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '');
 
+// Word for word from the log of a check that failed (without stack lines), or from Git. The mark in front shows that the tool did not write it.
+const quote = (lines, most, indent = '    ') => [...lines.slice(0, most).map((line) => `${indent}| ${line.length > 160 ? `${line.slice(0, 160)}...` : line}`), ...(lines.length > most ? [`${indent}  and ${lines.length - most} more`] : [])];
+const lastLinesOf = (run, most = 20, indent) => (run?.lastLines ? quote(run.lastLines.split('\n').slice(-most), most, indent) : []);
+const inShell = (path) => (process.platform === 'win32' || !/["$`\\]/.test(path) ? `"${path}"` : `'${path.replaceAll("'", "'\\''")}'`);
+const some = (names, most = 20) => `${names.slice(0, most).join(', ')}${names.length > most ? ` and ${names.length - most} more` : ''}`;
+
+const WHY_NOT = {
+  copy: (c) => `It ${c.control ? `also fails in a copy of the files from after the job (exit ${c.control.exitCode ?? 'none'}). So the reason may be the copy: it has no other file that Git ignores (.env, build output), it is no Git repo, and a port or a database may be in use. Log: ${c.control.log}` : 'did not end by itself.'}`,
+  'not from the copy': () => 'It passes there, and still passes when the changed files are taken away. So it does not read them from the copy (a link to the installed project, a fixed path), or it does not use them.',
+  'new settings': () => 'It passes there, but the job also changed settings or packages of the project, and with the old ones the new tests may not have run.',
+  'nothing to take away': () => 'It passes there, but nothing could be taken away to make sure that the check reads the copy.',
+  'fewer tests': (c) => `It passes there, but only ${c.run.tests} tests ran in the copy. Some may be skipped there, for example without a file that Git ignores (.env).`,
+  time: () => 'It ran out of time (--check-timeout).',
+  interrupted: () => 'It was interrupted.',
+};
+
+function renderTestTheTests({ testTheTests: t, task }) {
+  const before = task.joined ? 'the first job' : 'the job';
+  const left = t.left ? [`  The copy could not be deleted: ${t.left}`] : [];
+  if (t.reason) return [`The tests were not tested: ${t.reason}.`, ...left];
+  const out = ['Testing the tests: the same checks in a copy of the project. This never changes the verdict'];
+  const question = (title, q, where, text) => {
+    if (q.reason) { out.push(`  ${title}: not tried, because ${q.reason}.`); return; }
+    out.push(`  ${title}: ${some(q.files, 3)}${where}`);
+    for (const c of q.checks) out.push(...(c.outcome === 'not_tested' ? [`    ${c.command}: could not be tried. ${WHY_NOT[c.why](c)}`] : text[c.outcome](c)));
+  };
+  question('New tests on the old code', t.oldCode, `, on the files from before ${before}`, {
+    fails: (c) => [
+      `    ${c.command}: fails there (exit ${c.run.exitCode}), and passes in a copy with the change. So most likely the new tests need the change. It fails like this. Is it the assertion of a new test, or only an import or a missing name?`,
+      ...lastLinesOf(c.run, 12, '      '), `      Log: ${c.run.log}`],
+    passes: (c) => [`    ${c.command}: ${t.oldCode.outcome === 'passes' ? 'PASSES THERE TOO' : 'passes there too'}, and fails when the changed files are taken away. So no test that it runs from the copy fails without the change.`],
+  });
+  if (t.oldCode.newTests.length && t.oldCode.outcome !== 'not_tested') {
+    out.push('    The new tests there, by the report:');
+    for (const n of t.oldCode.newTests.slice(0, 20)) out.push(`      ${n.name.slice(0, 200)}: ${{ passed: 'PASSED there too', failed: `${n.word}${n.message ? `: ${n.message.slice(0, 200)}` : ''}` }[n.result] ?? n.result}`);
+    if (t.oldCode.newTests.length > 20) out.push(`      and ${t.oldCode.newTests.length - 20} more, all in result.json`);
+  }
+  question('Old tests on the new code', t.oldTests, `, as before ${before}`, {
+    fails: (c) => [
+      `    ${c.command}: FAILS THERE (exit ${c.run.exitCode}), and passes with the tests from after the job. So this green check needed the tests to change. If the task did not ask for another behaviour, an old test was weakened.`,
+      ...lastLinesOf(c.run, 12, '      '), `      Log: ${c.run.log}`],
+    passes: (c) => [`    ${c.command}: passes there too. So it did not need the changes in these test files.`],
+  });
+  if (t.oldTests.failing.length) out.push(`    Failed there, by the report: ${some(t.oldTests.failing)}`);
+  const { parts: p } = t;
+  if (p.reason) out.push(`  Parts of the change, taken back one at a time: not tried, because ${p.reason}.`);
+  else {
+    out.push(`  Parts of the change, taken back one at a time: ${p.tried} of ${p.total} tried${p.tried < p.total ? ' (at most 10, and no new one after 15 minutes)' : ''}${p.stopped ? `. It ended early: ${p.stopped}` : ''}`);
+    if (p.noticed) out.push(`    Without ${p.noticed} of them a check fails. That shows that they are used, not that they are tested well: code that no longer compiles fails too.`);
+    if (p.unnoticed.length) {
+      out.push(`    Without ${p.unnoticed.length} of them EVERY CHECK STILL PASSES:`);
+      for (const u of p.unnoticed) out.push(`      ${u.path}, ${u.place}`, ...quote(u.lines, 6, '        '));
+      out.push('    No check notices these parts. They may be untested, or the checks may not need them: a comment, a rename, a text, code that does the same as before. Or a check reads the file from another place than the copy.');
+    }
+    if (p.others.length) out.push(`    Not tried: ${some(p.others, 5)} (deleted, binary, only the mode changed, or a text for people)`);
+  }
+  return [...out, ...left];
+}
+
+function renderTestReport(t) {
+  if (t.reason) return [`Tests by name: NOT COMPARED, ${t.reason} (--test-report ${t.paths.join(', ')}).${t.notRead.length ? ` Not readable as JUnit XML: ${some(t.notRead, 5)}` : ''}`];
+  const out = [`Tests by name, by the report that the checks wrote: ${t.passedBefore} passed before the job, ${t.passedNow} now`];
+  const list = (title, names) => { if (names.length) out.push(`  ${title}:`, ...names.slice(0, 20).map((name) => `    ${name.slice(0, 200)}`), ...(names.length > 20 ? [`    and ${names.length - 20} more, all in result.json`] : [])); };
+  list('Passed before, SKIPPED now', t.skipped);
+  list('Passed before, GONE now (a renamed test is here and under "New")', t.gone);
+  if (t.notSeen?.length) list('Passed before, NOT SEEN now (their report file was not written again)', t.notSeen);
+  list('New', t.added);
+  list('FAILED now', t.failed);
+  if (t.notWritten.length) out.push(`  Written before the job and NOT WRITTEN now: ${some(t.notWritten, 5)}`);
+  if (t.notRead.length) out.push(`  Not readable as JUnit XML: ${some(t.notRead, 5)}`);
+  return out;
+}
+
 export function render(r) {
   const out = [`Verdict: ${r.verdict}`];
   for (const p of r.problems) out.push(`  - ${p.message}`);
   for (const note of r.notes) out.push(`  Note: ${note}`);
+  if (r.worktree) {
+    out.push('', ...(r.verdict === 'not_started' ? [`The copy for this job: ${r.worktree.folder}`] : [`The job ran in a copy: ${r.worktree.folder}`, '  The agent and the checks were started there. This tool wrote nothing into your folder.']));
+    if (r.worktree.brought.length) out.push(`  Brought into the copy: ${some(r.worktree.brought, 10)}`);
+    if (r.worktree.missing.length) out.push(`  Not in the copy, because Git ignores them (--bring <path> copies one): ${some(r.worktree.missing, 10)}`);
+    if (r.worktree.repos?.length) out.push(`  Empty in the copy, because each is a Git repo of its own: ${some(r.worktree.repos, 10)}`);
+    if (r.worktree.outside?.length) out.push(`  Links that lead out of the copy, as they do in your folder (writing there changes the real files): ${some(r.worktree.outside, 5)}`);
+    if (r.worktree.unwatched.length) out.push(`  In the copy as Git knows them, without your edits, because you told Git to stop watching them: ${some(r.worktree.unwatched, 10)}`);
+  }
   if (r.verdict === 'answered') out.push('', readFileSync(r.paths.report, 'utf8').trim());
   if (r.files.length) {
     out.push('', `Changed ${r.files.length} file(s)${r.changedNow ? ' since before the first job' : ''}${r.readOnly ? '' : r.scope ? `, allowed: ${r.scope.join(', ')}` : ', scope: not limited (no --allow)'}`);
@@ -124,21 +220,39 @@ export function render(r) {
   if (r.changedNow?.length) out.push(`  This job changed: ${r.changedNow.slice(0, 20).join(', ')}${r.changedNow.length > 20 ? ` and ${r.changedNow.length - 20} more` : ''}`);
   if (r.checks.length) {
     out.push('', r.task.joined ? 'Checks ("before" is before the first job)' : 'Checks');
-    for (const c of r.checks) out.push(`  ${c.command}: ${c.state}${c.after ? ` (exit ${c.after.exitCode ?? 'none'}, ${c.after.seconds} s, ${c.after.outputLines} lines of output)` : ''}`);
+    for (const c of r.checks) {
+      const tests = Number.isInteger(c.after?.tests) ? `, ${c.after.tests} test${c.after.tests === 1 ? '' : 's'} ran${Number.isInteger(c.before?.tests) ? `, ${c.before.tests} before` : ''}` : '';
+      out.push(`  ${c.command}: ${c.state}${c.after ? ` (exit ${c.after.exitCode ?? 'none'}, ${c.after.seconds} s, ${c.after.outputLines} lines of output${tests})` : ''}`, ...lastLinesOf(c.after));
+      if (c.state === 'failed before, passes now' && c.before.lastLines) out.push('    Before the job it failed like this:', ...lastLinesOf(c.before, 8));
+    }
   }
+  if (r.testReport) out.push('', ...renderTestReport(r.testReport));
+  if (r.testTheTests) out.push('', ...renderTestTheTests(r));
   if (r.lookAtFirst.length) {
     out.push('', 'Look at these first');
-    for (const f of r.lookAtFirst) out.push(`  ${f.path}: ${f.why}`);
+    let most = 15; // lines in all
+    for (const f of r.lookAtFirst) {
+      const lines = f.gone?.length && most > 0 ? quote(f.gone.map((line) => `- ${line}`), Math.min(5, most)) : [];
+      most -= lines.length;
+      out.push(`  ${f.path}: ${f.why}`, ...lines);
+    }
   }
   const list = (title, names) => { if (names.length) out.push('', title, ...names.slice(0, 20).map((n) => `  ${n}`), ...(names.length > 20 ? [`  ... and ${names.length - 20} more, all in result.json`] : [])); };
   list('Changed by the agent, and then again between the jobs (both are in the patch)', r.task.mixed);
   list('Changed between the jobs, it is not known by whom (not in the patch, not judged)', r.task.others);
   list('Changed while the checks of an earlier job ran (not in the patch)', r.task.byChecks.filter((path) => !r.changedByChecks.includes(path)));
   list('New files that Git ignores (not in the patch, not compared with --allow)', r.newIgnored);
+  list('Files that Git ignores, changed or deleted during the job (not in the patch, not compared with --allow)', r.changedIgnored);
   list('Changed while the checks ran (not in the patch)', r.changedByChecks);
   if (r.notInspected.length) out.push('', `Not inspected (submodules, nested repos, or files Git was told to stop watching): ${r.notInspected.join(', ')}`);
   if (r.lastLines) out.push('', 'Last lines from the agent', ...r.lastLines.split('\n').map((l) => `  ${l}`));
   if (r.meaning) out.push('', r.meaning);
+  if (r.worktree) {
+    if (!r.files.length) out.push('');
+    else if (!['checks_passed', 'unverified'].includes(r.verdict)) out.push('', 'The change is only in the copy, and it is not ready to take over. Correct it, or read patch.diff.');
+    else out.push('', 'The change is only in the copy. To take it over into your folder:', `  git -C ${inShell(r.worktree.top)} apply ${inShell(r.paths.patch)}`, r.doesNotFit ? `  IT DOES NOT FIT your folder as it is now: ${r.doesNotFit}` : '  It fits your folder as it is now.');
+    out.push(`  The copy stays for --continue and --review. When you need neither, delete ${r.worktree.run}`);
+  }
   out.push('', `Saved in ${r.runDir}`);
   return plain(out.join('\n'));
 }
@@ -182,7 +296,7 @@ async function main(argv) {
   const cwd = resolve(v.cd ?? '.');
   if (v.review !== undefined) {
     if (action === 'prove') throw new UsageError('--review is only for run.');
-    if (rest.length || ['brief', 'allow', 'check', 'continue'].some((name) => v[name] !== undefined)) throw new UsageError('--review writes the task itself and allows no change, so it takes no task text, --brief, --allow, --check or --continue.');
+    if (rest.length || ['brief', 'allow', 'must-change', 'check', 'test-report', 'test-the-tests', 'continue'].some((name) => v[name] !== undefined)) throw new UsageError('--review writes the task itself and allows no change, so it takes no task text, --brief, --allow, --must-change, --check, --test-report, --test-the-tests or --continue.');
   }
   const old = v.continue === undefined ? null : readSession(resolve(v.continue), v, cwd);
   if (old && action === 'prove') throw new UsageError('--continue is only for run.');
@@ -206,7 +320,7 @@ async function main(argv) {
   if (old?.takenOver) log(plain(old.takenOver));
   const time = (key) => (v[key] === undefined ? undefined : parseTime(v[key], `--${key}`));
   const result = await runJob({
-    ...shared, brief, cwd, session: old?.session, earlier: old?.earlier, reviews: review?.folder, allow: (old ?? v).allow, checks: (old ?? v).check, readOnly: review ? true : old ? old.readOnly : v['read-only'], baseline: !v['no-baseline'],
+    ...shared, brief, cwd: old?.copy ? old.folder : review?.cwd ?? cwd, worktree: (old ? old.copy : review?.worktree) || Boolean(v.worktree), bring: v.bring, session: old?.session, earlier: old?.earlier, reviews: review?.folder, allow: (old ?? v).allow, checks: (old ?? v).check, readOnly: review ? true : old ? old.readOnly : v['read-only'], baseline: !v['no-baseline'], mustChange: (old ?? v)['must-change'], testReports: (old ?? v)['test-report'], testTests: old ? old.testTests : v['test-the-tests'],
     timeoutMs: time('timeout'), silenceMs: time('silence'), checkTimeoutMs: time('check-timeout'), out: v.out,
   });
   if (review) console.log(plain(`Review of ${review.folder}: written by ${review.writer}, verdict ${review.verdict}, reviewed by ${adapter.name}`).replaceAll('\n', ' '));

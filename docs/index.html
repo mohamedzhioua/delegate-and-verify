@@ -200,6 +200,15 @@ Last lines from the agent
       </div>
     </section>
 
+    <section aria-labelledby="green-title">
+      <h2 id="green-title">When green is not enough</h2>
+      <div class="grid">
+        <div><h3>Are the tests any good?</h3><p>It runs the new tests on the old code, and takes the change back one part at a time. If everything stays green, no test shows the fix. <a href="https://github.com/mohamedzhioua/delegate-and-verify#are-the-tests-any-good">See a real output</a>.</p></div>
+        <div><h3>Is a test lost?</h3><p>Skip the test that fails, add one that always passes, and the number stays the same. It compares the tests <a href="https://github.com/mohamedzhioua/delegate-and-verify#which-tests-are-lost">by name</a>.</p></div>
+        <div><h3>Is only a part done?</h3><p>The agent should update 10 files and updates 7. Name the files that must change, and the verdict is <a href="https://github.com/mohamedzhioua/delegate-and-verify#is-the-work-only-partly-done"><code>incomplete</code></a>.</p></div>
+      </div>
+    </section>
+
     <section id="tested" aria-labelledby="tested-title">
       <h2 id="tested-title">Tested with real agents</h2>
       <p class="note">One run of five small real jobs for each agent: fix a bug, answer a question, catch a change outside the allowed files, catch a job that did nothing, and stop a job that takes too long.</p>
@@ -209,7 +218,7 @@ Last lines from the agent
         <tbody>
 <!-- evidence -->
           <tr><td>Claude Code</td><td>2.1.358 (Claude Code)</td><td>sonnet, low</td><td>Windows 11</td><td>2027-01-01</td><td>5 of 5</td><td>12 s</td><td><a href="https://github.com/mohamedzhioua/delegate-and-verify/blob/main/evidence/claude-win32.json">report</a></td></tr>
-          <tr><td>OpenAI Codex CLI</td><td>codex-cli 0.179.0</td><td>gpt-6-luna, low</td><td>Windows 11</td><td>2027-01-01</td><td>5 of 5</td><td>74 s</td><td><a href="https://github.com/mohamedzhioua/delegate-and-verify/blob/main/evidence/codex-win32.json">report</a></td></tr>
+          <tr><td>OpenAI Codex CLI</td><td>codex-cli 0.179.0</td><td>gpt-6-luna, low</td><td>Windows 11</td><td>2027-01-01</td><td>5 of 5</td><td>115 s</td><td><a href="https://github.com/mohamedzhioua/delegate-and-verify/blob/main/evidence/codex-win32.json">report</a></td></tr>
 <!-- /evidence -->
         </tbody>
       </table>
@@ -221,7 +230,7 @@ Last lines from the agent
       <div class="grid">
         <div><h3>It does not prove the code is right</h3><p><code>checks_passed</code> means that the agent changed files, none outside your list, and your checks exit 0. Read the patch.</p></div>
         <div><h3>It does not stop an attacker</h3><p>It catches an agent that is wrong. Your checks run the agent's code as you, so use a container for work you do not trust.</p></div>
-        <div><h3>It does not see everything</h3><p>Files outside the repo and changes in files that Git already ignored are not seen. The <a href="https://github.com/mohamedzhioua/delegate-and-verify#limits">README</a> lists every case we know.</p></div>
+        <div><h3>It does not see everything</h3><p>Files outside the repo and changes inside folders that Git ignores are not seen. The <a href="https://github.com/mohamedzhioua/delegate-and-verify#limits">README</a> lists every case we know.</p></div>
       </div>
     </section>
 
@@ -263,14 +272,14 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
   "label": "It changed the wrong thing",
   "verdict": "checks_failed",
   "exit": 1,
-  "output": "Verdict: checks_failed\n  - \"npm test\" ended with exit code 1.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, still fails (exit 1, 6 s, 34 lines of output)"
+  "output": "Verdict: checks_failed\n  - \"npm test\" ended with exit code 1.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, still fails (exit 1, 5.8 s, 34 lines of output, 1 test ran, 1 before)\n    | ℹ cancelled 0\n    | ℹ skipped 0\n    | ℹ todo 0\n    | ℹ duration_ms 633.7442\n    | \n    | ✖ failing tests:\n    | \n    | test at test\\slug.test.js:5:1\n    | ✖ replaces every space (13.9079ms)\n    |   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n    |   \n    |   'a b c' !== 'a-b-c'\n    |   \n    |     generatedMessage: true,\n    |     code: 'ERR_ASSERTION',\n    |     actual: 'a b c',\n    |     expected: 'a-b-c',\n    |     operator: 'strictEqual',\n    |     diff: 'simple'\n    |   }"
  },
  {
   "did": "editTheTest",
   "label": "It changed the test",
   "verdict": "out_of_scope",
   "exit": 1,
-  "output": "Verdict: out_of_scope\n  - 1 file(s) changed outside --allow.\n\nChanged 1 file(s), allowed: src/**\n  modified  test/slug.test.js   \u003c- outside the allowed files\n\nChecks\n  npm test: not run after the job\n\nLook at these first\n  test/slug.test.js: existing test changed: a green check may mean less\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
+  "output": "Verdict: out_of_scope\n  - 1 file(s) changed outside --allow.\n\nChanged 1 file(s), allowed: src/**\n  modified  test/slug.test.js   \u003c- outside the allowed files\n\nChecks\n  npm test: not run after the job\n\nLook at these first\n  test/slug.test.js: existing test changed, 1 old line(s) are gone: a green check may mean less\n    | - test('replaces every space', () => assert.equal(slug('A b c'), 'a-b-c'));\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
  },
  {
   "did": "commit",
@@ -284,7 +293,7 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
   "label": "It fixed the bug",
   "verdict": "checks_passed",
   "exit": 0,
-  "output": "Verdict: checks_passed\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, passes now (exit 0, 4.7 s, 13 lines of output)\n\nProves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff."
+  "output": "Verdict: checks_passed\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, passes now (exit 0, 4.5 s, 13 lines of output, 1 test ran, 1 before)\n    Before the job it failed like this:\n    |   \n    |     generatedMessage: true,\n    |     code: 'ERR_ASSERTION',\n    |     actual: 'a-b c',\n    |     expected: 'a-b-c',\n    |     operator: 'strictEqual',\n    |     diff: 'simple'\n    |   }\n\nProves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff."
  }
 ]
 </script>

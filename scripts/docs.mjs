@@ -25,12 +25,21 @@ export const DEMOS = [
   { did: 'fix', label: 'It fixed the bug', verdict: 'checks_passed' },
 ];
 
-function makeRepo(dir) {
+const SLUG = {
+  'src/slug.js': "export const slug = (text) => text.toLowerCase().replace(' ', '-');\n",
+  'test/slug.test.js': "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { slug } from '../src/slug.js';\n\ntest('replaces every space', () => assert.equal(slug('A b c'), 'a-b-c'));\n",
+};
+// The old test is green before the job, and a discount that is rounded up goes unseen.
+const TOTAL = {
+  'src/total.js': 'export const total = (price, percent) => Math.round(price * (100 - percent) / 100);\n',
+  'test/total.test.js': "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { total } from '../src/total.js';\n\ntest('no discount', () => assert.equal(total(200, 0), 200));\n",
+};
+
+function makeRepo(dir, files = SLUG) {
   mkdirSync(join(dir, 'src'), { recursive: true });
   mkdirSync(join(dir, 'test'));
   writeFileSync(join(dir, 'package.json'), '{ "type": "module", "scripts": { "test": "node --test" } }\n');
-  writeFileSync(join(dir, 'src/slug.js'), "export const slug = (text) => text.toLowerCase().replace(' ', '-');\n");
-  writeFileSync(join(dir, 'test/slug.test.js'), "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { slug } from '../src/slug.js';\n\ntest('replaces every space', () => assert.equal(slug('A b c'), 'a-b-c'));\n");
+  for (const [path, text] of Object.entries(files)) writeFileSync(join(dir, path), text);
   const git = (...args) => execFileSync('git', ['-c', 'user.name=demo', '-c', 'user.email=demo@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: dir, stdio: 'ignore' });
   git('init', '-q', '-b', 'main');
   git('config', 'core.autocrlf', 'false');
@@ -53,6 +62,14 @@ const runTry = () => withTemp((temp) => new Promise((done) => {
   exec(`"${process.execPath}" "${CLI}" ${TRY}`, { cwd: temp, encoding: 'utf8', env }, (_, stdout, stderr) => done(clean(stdout) || stderr));
 }));
 
+// What the README shows for --test-the-tests.
+const runWeakTest = () => withTemp((temp) => new Promise((done) => {
+  const dir = join(temp, 'shop');
+  makeRepo(dir, TOTAL);
+  const args = [CLI, 'run', '--to', 'command', 'total(995, 10) gives 896 and must give 895. Fix it and add a test.', '--check', 'npm test', '--test-the-tests', '--out', join(temp, 'run'), '--', process.execPath, AGENT, 'weakTest'];
+  execFile(process.execPath, args, { cwd: dir, encoding: 'utf8', env }, (_, stdout, stderr) => done(/^Testing the tests[\s\S]*?(?=\n\n)/m.exec(stdout.replaceAll('\r\n', '\n'))?.[0] ?? stdout + stderr));
+}));
+
 function runDemos() {
   return withTemp((temp) => Promise.all(DEMOS.map((demo) => new Promise((done, fail) => {
       const dir = join(temp, demo.did);
@@ -66,8 +83,8 @@ function runDemos() {
     }))));
 }
 
-// Times and the number of output lines differ from run to run and between npm versions.
-const stable = (text) => text.replace(/\d+(\.\d+)? s, \d+ lines of output/g, 'N s, N lines of output');
+// Times, the number of output lines, and the last lines of a check differ from run to run, and between systems and versions of npm and Node.
+const stable = (text) => text.replace(/\n +\|.*/g, '').replace(/\d+(\.\d+)? s, \d+ lines of output/g, 'N s, N lines of output').replace(/\d+(\.\d+)?ms/g, 'N ms');
 const reports = () => readdirSync(join(root, 'evidence')).filter((f) => f.endsWith('.json')).sort()
   .map((file) => ({ file, ...JSON.parse(read(`evidence/${file}`)) }));
 const passed = (r) => `${r.jobs.filter((j) => j.ok).length} of ${r.jobs.length}`;
@@ -91,13 +108,17 @@ function between(text, name, value) {
 
 export async function docs({ check }) {
   const problems = [];
-  const [demos, first] = await Promise.all([runDemos(), runTry()]);
+  const [demos, first, weak] = await Promise.all([runDemos(), runTry(), runWeakTest()]);
   const page = read('docs/index.html');
   const old = JSON.parse(/<script id="demos" type="application\/json">\n([\s\S]*?)\n<\/script>/.exec(page)[1].replaceAll('\\u003c', '<'));
   const same = old.length === demos.length && demos.every((d, i) => d.label === old[i].label && d.verdict === old[i].verdict && d.exit === old[i].exit && stable(d.output) === stable(old[i].output));
   const rows = evidenceRows();
   if (check) {
-    if (!same) problems.push('docs/index.html does not show the real output. Run: node scripts/docs.mjs');
+    if (!same) {
+      const [page, real] = [old, demos].map((all) => all.flatMap((d) => [`${d.label}: ${d.verdict}, exit ${d.exit}`, ...stable(d.output).split('\n')]));
+      const at = real.findIndex((line, i) => line !== page[i]);
+      problems.push(`docs/index.html does not show the real output. Run: node scripts/docs.mjs\nThe page: ${page[at]}\nReal:     ${real[at]}`);
+    }
     // A new report is welcome alone: the maintainer adds it to the page and the README. A wrong row is a problem.
     for (const row of page.match(/^ *<tr><td>.*$/gm) ?? []) if (!rows.includes(row)) problems.push(`docs/index.html has a line that no report supports. Run: node scripts/docs.mjs\n${row}`);
   } else {
@@ -108,6 +129,7 @@ export async function docs({ check }) {
 
   const readme = read('README.md');
   if (!readme.includes(`\`\`\`bash\n${NPX} ${TRY}\n\`\`\`\n\n\`\`\`text\n${first}\n\`\`\``)) problems.push(`README.md must show this command and its real output:\n${NPX} ${TRY}\n\n${first}`);
+  if (!readme.includes(`\`\`\`text\n${weak}\n\`\`\``)) problems.push(`README.md must show this real output of --test-the-tests:\n\n${weak}`);
   if (!page.includes(`<code>${NPX} ${TRY}</code>`)) problems.push(`docs/index.html must show this command:\n${NPX} ${TRY}`);
   const byFile = new Map(reports().map((r) => [r.file, r]));
   for (const line of readme.split('\n')) {

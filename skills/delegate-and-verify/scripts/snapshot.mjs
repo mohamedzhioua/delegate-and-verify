@@ -2,8 +2,8 @@
 // Nothing is written to the user's repo. The index copy and every new object live in the run folder.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, openSync, closeSync, readFileSync, readdirSync, statSync, utimesSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, existsSync, openSync, closeSync, readFileSync, readdirSync, realpathSync, statSync, utimesSync, mkdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { NotFound, findProgram } from './process.mjs';
 
 const SNAPSHOT_LIMIT_MS = 120_000;
@@ -31,7 +31,7 @@ function findGit() {
   }
 }
 
-function git(cwd, args, { env, allowFail = false, stdoutFd, input } = {}) {
+export function git(cwd, args, { env, allowFail = false, stdoutFd, input, encoding } = {}) {
   return new Promise((resolve, reject) => {
     const program = findGit();
     const child = spawn(program.file, [...program.args, '-C', cwd, '--no-optional-locks', '-c', 'core.fsmonitor=false', ...args], {
@@ -54,12 +54,25 @@ function git(cwd, args, { env, allowFail = false, stdoutFd, input } = {}) {
       const stderr = Buffer.concat(err).toString().trim();
       if (late) reject(new Error('Git took more than 2 minutes to read the repo.'));
       else if (status !== 0 && !allowFail) reject(new Error(stderr.split('\n').slice(-3).join(' ') || `git ${args[0]} failed`));
-      else resolve(Buffer.concat(out).toString());
+      else resolve(Buffer.concat(out).toString(encoding));
     });
   });
 }
 
 const splitZ = (text) => text.split('\0').filter(Boolean);
+
+// One folder can have several names: /var and /private/var on macOS, RUNNER~1 and runneradmin on Windows, or a link. Installed packages may hold any of them.
+function namesOf(top, cwd) {
+  const real = (path) => { try { return realpathSync.native(path); } catch { return ''; } };
+  const itself = real(top);
+  const names = [resolve(top), ...(itself ? [itself] : [])];
+  for (const start of [cwd, process.env.PWD, top.replace(/^\/private(?=\/)/, '')]) {
+    let dir = resolve(start ?? top);
+    while (real(dir) !== itself && dirname(dir) !== dir) dir = dirname(dir);
+    if (itself && real(dir) === itself) names.push(dir);
+  }
+  return [...new Set(names)].sort((a, b) => b.length - a.length); // one can be the end of another
+}
 
 export async function openRepo(cwd) {
   let lines;
@@ -73,7 +86,7 @@ export async function openRepo(cwd) {
     throw new UsageError(`This needs a Git repository with a working tree, and Git 2.31 or later. Git said: ${error.message}`);
   }
   const [top, index, objects, commonDir, hooks] = lines;
-  const repo = { top, index, objects, commonDir, hooks };
+  const repo = { top, index, objects, commonDir, hooks, names: namesOf(top, cwd) };
   const [sparse, unmerged] = await Promise.all([git(top, ['config', '--bool', 'core.sparseCheckout'], { allowFail: true }), git(top, ['ls-files', '-u', '-z'])]);
   if (sparse.trim() === 'true') {
     throw new UsageError('Sparse checkouts are not supported yet: files outside the sparse area could not be compared.');
@@ -102,52 +115,140 @@ export async function takeSnapshot(repo, runDir, name) {
   return (await git(repo.top, [...PLAIN_INDEX, 'write-tree'], { env })).trim();
 }
 
+// What differs between two trees, in the form that `withEntries` takes.
+export async function changedEntries(repo, runDir, from, to) {
+  const parts = splitZ(await git(repo.top, ['diff', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '-z', from, to], { env: objectEnv(repo, runDir) }));
+  const entries = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [, mode, , object, change] = parts[i].split(' ');
+    entries.push({ mode, object, change, path: parts[i + 1] });
+  }
+  return entries;
+}
+
+// The tree in which these files are as the entries say. Only our own copy of the index is used.
+export async function withEntries(repo, runDir, tree, entries) {
+  if (!entries.length) return tree;
+  const env = { ...objectEnv(repo, runDir), GIT_INDEX_FILE: join(runDir, 'index-tree') };
+  await git(repo.top, [...PLAIN_INDEX, 'read-tree', tree], { env });
+  await git(repo.top, [...PLAIN_INDEX, 'update-index', '-z', '--index-info'], { env, input: entries.map(({ mode, object, path }) => `${mode} ${object}\t${path}\0`).join('') });
+  const made = (await git(repo.top, [...PLAIN_INDEX, 'write-tree'], { env })).trim();
+  // A file that became a folder can push out another entry.
+  const known = new Set(entries.map((e) => e.path));
+  if ((await changedEntries(repo, runDir, tree, made)).some((e) => !known.has(e.path))) throw new Error('a file and a folder have the same name');
+  return made;
+}
+
+const PLAIN_DIFF = ['-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false', 'diff', '--no-color', '--no-renames', '--no-ext-diff', '--no-textconv'];
+// The patch of one file as [header, part, part, ...]. Latin-1 keeps every byte, whatever the encoding of the file is.
+async function patchOf(repo, runDir, from, to, path, ...options) {
+  const patch = await git(repo.top, [...PLAIN_DIFF, ...options, from, to, '--', `:(top,literal)${path}`], { env: objectEnv(repo, runDir), encoding: 'latin1' });
+  return patch.split(/^(?=@@ )/m);
+}
+const readable = (latin1) => Buffer.from(latin1, 'latin1').toString();
+const linesOf = (part) => part.split('\n').slice(1).filter((line) => /^[-+]/.test(line)).map((line) => readable(line).trimEnd());
+
+// What was taken out of these files, and how much came in. A line that only moved or got another indent is not gone.
+export async function goneLines(repo, runDir, from, to, paths) {
+  const found = new Map();
+  for (const path of paths) {
+    const [, ...parts] = await patchOf(repo, runDir, from, to, path, '-U0');
+    const lines = parts.flatMap(linesOf).filter((line) => line.slice(1).trim());
+    const added = lines.filter((line) => line[0] === '+').map((line) => line.slice(1).trim());
+    const left = [...added];
+    const gone = lines.filter((line) => line[0] === '-').filter((line) => { const at = left.indexOf(line.slice(1).trim()); if (at !== -1) left.splice(at, 1); return at === -1; });
+    if (parts.length) found.set(path, { gone: gone.map((line) => line.slice(1).trim()), added: added.length });
+  }
+  return found;
+}
+
+// The change as parts that can be taken back one at a time: each block of the patch, and each new file as a whole. One of each file comes first.
+const FOR_PEOPLE = /\.(md|mdx|rst|adoc)$/i; // no check reads them
+export async function partsOf(repo, runDir, from, to, entries) {
+  const files = [];
+  const others = [];
+  for (const entry of entries) {
+    const { path, change, mode } = entry;
+    const [header, ...blocks] = 'AM'.includes(change) && mode.startsWith('100') && !FOR_PEOPLE.test(path) ? await patchOf(repo, runDir, from, to, path) : [''];
+    if (!blocks.length) others.push(path);
+    else if (change === 'A') files.push([{ path, place: 'the whole new file', lines: [], remove: entry }]);
+    else files.push(blocks.map((block) => ({ path, place: /^@@ [^@]*@@/.exec(block)[0], lines: linesOf(block), patch: header + block })));
+  }
+  const parts = [];
+  for (let i = 0; files.some((file) => i < file.length); i++) parts.push(...files.filter((file) => i < file.length).map((file) => file[i]));
+  return { parts, others };
+}
+
+export async function takeBack(repo, runDir, tree, { path, patch, remove }) {
+  if (remove) return withEntries(repo, runDir, tree, [{ path, mode: '000000', object: '0'.repeat(remove.object.length) }]);
+  const env = { ...objectEnv(repo, runDir), GIT_INDEX_FILE: join(runDir, 'index-tree') };
+  await git(repo.top, [...PLAIN_INDEX, 'read-tree', tree], { env });
+  await git(repo.top, [...PLAIN_INDEX, '-c', 'apply.ignoreWhitespace=no', 'apply', '--cached', '-R', '--whitespace=nowarn', '-'], { env, input: Buffer.from(patch, 'latin1') });
+  const made = (await git(repo.top, [...PLAIN_INDEX, 'write-tree'], { env })).trim();
+  const changed = await changedEntries(repo, runDir, tree, made);
+  if (changed.length !== 1 || changed[0].path !== path) throw new Error(`a part of ${path} could not be taken back`);
+  return made;
+}
+
+// Writes the files of a tree into a folder outside the repo, over what is there. No filter program is started, so nothing is downloaded (Git LFS).
+export async function checkOut(repo, runDir, tree, folder) {
+  const env = { ...objectEnv(repo, runDir), GIT_INDEX_FILE: join(runDir, 'index-tree') };
+  const names = splitZ(await git(repo.top, ['config', '--name-only', '-z', '--get-regexp', '^filter\\..*\\.(smudge|process|required)$'], { allowFail: true }));
+  const filters = [...new Set(names.map((name) => name.slice(0, name.lastIndexOf('.'))))].flatMap((name) => ['-c', `${name}.smudge=`, '-c', `${name}.process=`, '-c', `${name}.required=false`]);
+  await git(repo.top, [...PLAIN_INDEX, 'read-tree', tree], { env });
+  await git(repo.top, [...PLAIN_INDEX, ...filters, '-c', 'core.longpaths=true', 'checkout-index', '-a', '-f', `--prefix=${process.platform === 'win32' ? folder.replaceAll('\\', '/') : folder}/`], { env });
+}
+
 // A correction is compared with the files from before the first job of its task, or the changes of that job would go unseen.
 // What only the user changed since then is put into that start, so that it is not taken for the agent's work.
 // `earlier` is the state after the last job: the trees `start` and `end`, and the `files` the agent had changed by then.
 export async function startOfTask(repo, runDir, earlier, before) {
-  const env = { ...objectEnv(repo, runDir), GIT_INDEX_FILE: join(runDir, 'index-start') };
   const own = new Set(earlier.files);
-  const entries = [];
-  const others = [];
-  const mixed = [];
-  if (earlier.end) {
-    const parts = splitZ(await git(repo.top, ['diff', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '-z', earlier.end, before], { env }));
-    for (let i = 0; i + 1 < parts.length; i += 2) {
-      const [, mode, , object] = parts[i].split(' ');
-      const path = parts[i + 1];
-      if (own.has(path)) { mixed.push(path); continue; }
-      others.push(path);
-      entries.push(`${mode} ${object}\t${path}\0`);
-    }
-  }
-  let { start } = earlier;
-  if (entries.length) {
-    await git(repo.top, [...PLAIN_INDEX, 'read-tree', start], { env });
-    await git(repo.top, [...PLAIN_INDEX, 'update-index', '-z', '--index-info'], { env, input: entries.join('') });
-    start = (await git(repo.top, [...PLAIN_INDEX, 'write-tree'], { env })).trim();
-    // A file that became a folder can push out an entry that the agent had changed.
-    const moved = splitZ(await git(repo.top, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', earlier.start, start], { env }));
-    if (moved.some((path) => !others.includes(path))) throw new Error('a file of the agent and a folder of somebody else have the same name');
-  }
-  await git(repo.top, ['diff', '--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', start, before], { env }); // fails when a file of the start cannot be read
-  return { start, mixed, others };
+  const between = earlier.end ? await changedEntries(repo, runDir, earlier.end, before) : [];
+  const others = between.filter((e) => !own.has(e.path));
+  const start = await withEntries(repo, runDir, earlier.start, others);
+  await git(repo.top, ['diff', '--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', start, before], { env: objectEnv(repo, runDir) }); // fails when a file of the start cannot be read
+  return { start, mixed: between.filter((e) => own.has(e.path)).map((e) => e.path), others: others.map((e) => e.path) };
 }
 
 // Turns what a user types into a Git pathspec from the repo root. Git does the matching.
-export function toPattern(text) {
+export function toPattern(text, option = '--allow') {
   const pattern = (process.platform === 'win32' ? text.replaceAll('\\', '/') : text).replace(/^(\.\/)+/, '').replace(/\/+$/, '');
-  if (!pattern) throw new UsageError('--allow needs a file, a folder or a pattern such as "src/**".');
-  if (/^([a-zA-Z]:)?\//.test(pattern) || pattern.split('/').includes('..')) throw new UsageError(`--allow "${text}" must be a path inside the repo, written from its root.`);
+  if (!pattern) throw new UsageError(`${option} needs a file, a folder or a pattern such as "src/**".`);
+  if (/^([a-zA-Z]:)?\//.test(pattern) || pattern.split('/').includes('..')) throw new UsageError(`${option} "${text}" must be a path inside the repo, written from its root.`);
   return pattern === '.' ? '**' : pattern;
 }
 
-export async function changedFiles(repo, runDir, before, after, pathspecs = []) {
-  const parts = splitZ(await git(repo.top, ['diff', '--no-renames', '--no-ext-diff', '--name-status', '-z', before, after, '--', ...pathspecs], { env: objectEnv(repo, runDir) }));
+// [ and ] are ordinary characters, as in `app/[lang]/page.tsx`. Written so for Git, a folder no longer stands for the files in it, so they are named too.
+// `src/*` does not get that: it stands for the files directly in src.
+function pathspecs(pattern, magic = '') {
+  const plain = pattern.replace(/(?<!\\)[[\]]/g, '\\$&');
+  return (/[*?\\]/.test(pattern) ? [plain] : [plain, `${plain}/**`]).map((p) => `:(top,${magic}glob)${p}`);
+}
+
+export async function changedFiles(repo, runDir, before, after, specs = []) {
+  const parts = splitZ(await git(repo.top, ['diff', '--no-renames', '--no-ext-diff', '--name-status', '-z', before, after, '--', ...specs], { env: objectEnv(repo, runDir) }));
   const files = [];
   for (let i = 0; i + 1 < parts.length; i += 2) files.push({ change: { A: 'added', D: 'deleted', M: 'modified', T: 'type changed' }[parts[i]] ?? parts[i], path: parts[i + 1] });
   return files;
 }
+
+// The files of a tree that a pattern of the user fits, by the rules of --allow.
+export async function filesThatFit(repo, runDir, tree, pattern) {
+  const env = objectEnv(repo, runDir);
+  const nothing = (await git(repo.top, ['hash-object', '-t', 'tree', '--stdin'], { env, input: '' })).trim();
+  return splitZ(await git(repo.top, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', nothing, tree, '--', ...pathspecs(pattern)], { env }));
+}
+
+// Files that must change and may not. Found before anything starts.
+export async function mustButMayNot(repo, mustChange, allow) {
+  const fit = async (patterns) => splitZ(await git(repo.top, ['ls-files', '-c', '-o', '--exclude-standard', '-z', '--', ...patterns.flatMap((p) => pathspecs(p))]));
+  const [must, may] = await Promise.all([fit(mustChange), fit(allow)]); // in one call, `ls-files` forgets files when a pattern is left out of another one
+  const allowed = new Set(may);
+  return must.filter((path) => !allowed.has(path));
+}
+
+export const isIgnored = async (repo, path) => Boolean(await git(repo.top, ['check-ignore', '--', path], { allowFail: true }));
 
 // Ignored files are not in a snapshot. Their names are compared, so that new ones can at least be listed.
 export async function ignoredFiles(repo) {
@@ -160,6 +261,34 @@ export async function ignoredFiles(repo) {
   return all.filter((path) => !insideOne(path));
 }
 
+// For an ignored file that was there before, such as .env: has it changed? Folders are not looked into.
+const HASH_LIMIT = 1024 * 1024; // above this, or after 100 MB in all, the size and the time decide
+export const sameIgnored = (a, b) => a?.size === b?.size && (a?.hash && b?.hash ? a.hash === b.hash : a?.time === b?.time);
+export async function ignoredState(repo) {
+  const state = new Map();
+  let left = 100 * HASH_LIMIT;
+  for (const path of await ignoredFiles(repo)) {
+    const file = join(repo.top, path);
+    let sign = {};
+    if (!path.endsWith('/')) {
+      try {
+        const { size, mtimeMs } = statSync(file); // of the file that a link leads to: an agent can write through it
+        const small = size <= HASH_LIMIT && (left -= size) > 0;
+        sign = { size, time: mtimeMs, hash: small ? hashFile(file) : null };
+      } catch { /* not readable */ }
+    }
+    state.set(path, sign);
+  }
+  return state;
+}
+
+// Files the user told Git to stop watching (assume-unchanged, skip-worktree) are skipped by `git add` too.
+const unwatched = (flags) => splitZ(flags).filter((l) => /^[a-zS] /.test(l)).map((l) => l.slice(2));
+export const unwatchedFiles = async (repo) => unwatched(await git(repo.top, ['ls-files', '-v', '-z']));
+
+// Submodules, and repos inside the repo. A snapshot knows only their commit.
+export const reposInside = async (repo, runDir, tree) => splitZ(await git(repo.top, ['ls-tree', '-r', '-z', tree], { env: objectEnv(repo, runDir) })).filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1));
+
 export async function compare(repo, runDir, before, after, allow) {
   const env = objectEnv(repo, runDir);
   const savePatch = async () => {
@@ -170,18 +299,15 @@ export async function compare(repo, runDir, before, after, allow) {
       closeSync(patch);
     }
   };
-  const [files, outside, tree, flags] = await Promise.all([
+  const [files, outside, links, flags] = await Promise.all([
     changedFiles(repo, runDir, before, after),
-    allow?.length ? changedFiles(repo, runDir, before, after, [':/', ...allow.map((p) => `:(top,exclude,glob)${p}`)]) : null,
-    git(repo.top, ['ls-tree', '-r', '-z', after], { env }),
+    allow?.length ? changedFiles(repo, runDir, before, after, [':/', ...allow.flatMap((p) => pathspecs(p, 'exclude,'))]) : null,
+    reposInside(repo, runDir, after),
     git(repo.top, ['ls-files', '-v', '-z']),
     savePatch(),
   ]);
   const outOfScope = (outside ?? (allow ? files : [])).map((f) => f.path);
-  const links = splitZ(tree).filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1));
-  // Files the user told Git to stop watching (assume-unchanged, skip-worktree) are skipped by `git add` too.
-  const unwatched = splitZ(flags).filter((l) => /^[a-zS] /.test(l)).map((l) => l.slice(2));
-  return { files, outOfScope, notInspected: [...links, ...unwatched] };
+  return { files, outOfScope, notInspected: [...links, ...unwatched(flags)] };
 }
 
 function hashFile(path) {

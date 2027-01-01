@@ -74,9 +74,9 @@ Two Git tree snapshots, one before and one after, compared with `git diff`.
   repo that cannot be recorded in 2 minutes. If the second snapshot fails, the verdict is `unverified`.
 - Named as "not inspected": submodules, nested repos, and files Git was told to stop watching.
 - In a repo with Git LFS, Git's own filter may write to `.git/lfs`.
-- Not seen, and said so in the README: changes in files that were already ignored, files outside the repo, changes that were
+- Not seen, and said so in the README: changes inside ignored folders, files outside the repo, changes that were
   undone, a same-size edit with the old file time put back, and line endings that Git normalises. New ignored files are
-  listed by name.
+  listed by name. Single ignored files that were there before the job, such as `.env`, are compared by a hash, or by size and time above 1 MB, and listed too.
 
 ## Checks
 
@@ -87,7 +87,69 @@ Two Git tree snapshots, one before and one after, compared with `git diff`.
 - The order is: checks, snapshot, agent, stop the process tree, snapshot, compare, checks. If anything went wrong before the
   second round of checks, they are not run.
 - Changed test files and check settings (`package.json` scripts, CI files) are listed under "Look at these first", because a
-  green check means less when the check itself was edited. The line says if a test file is new, changed or deleted.
+  green check means less when the check itself was edited. The line says if a test file is new, changed or deleted, and old lines that are gone from a test
+  are shown. A line that only moved is not gone.
+- A check that fails shows its last 20 lines from the log, without stack lines and codes for the terminal. A mark in front shows that the tool did not
+  write them.
+
+## Testing the tests
+
+`--test-the-tests` asks what "passed before, passes now" leaves open. It runs last, when the verdict is settled and only if it is good, and changes neither
+the verdict nor the exit code. Most of it came from users on Reddit.
+
+- **New tests on the old code:** the tree from before the task, with the new, changed and deleted test files from after the job.
+- **Old tests on the new code:** the tree from after the job, with every changed or deleted test file as before the task.
+- **Parts of the change:** the tree from after the job without one block of the patch, or without one new file. At most 10, one of each file first, and no
+  new one after 15 minutes. We do not flip operators or numbers: without a parser for each language, a flip in a comment or a string gives a false alarm,
+  and many others only fail to compile. A part that is taken back is always code that the job really wrote.
+- **Two control runs,** because the copy can mislead in both directions:
+  - A check that fails counts only if it passes in a copy with the whole change. Otherwise the copy may lack something.
+  - A check that passes counts only if it fails without the changed files. Otherwise it may read the real project. It must also have run as many tests as in
+    the folder, when the number is known: a test can be skipped in the copy.
+- "Passes" needs every check, because one that could not be tried may be the one with the tests. If the job also changed settings or packages, the old ones may
+  not have started the new tests, so passing there says nothing.
+- Git writes each tree from its objects into the run folder. No filter program is started. The same tree runs once.
+- Installed packages (`node_modules`, `.venv`, `venv`, `vendor`) are copied when Git ignores them, and then move from one trial to the next. They are never
+  linked: a check may write there. A link to a package of the same repo leads to the copy of that package, and so do the files in which Python writes the
+  path of an install in place, and the paths in the environment.
+- No single file is deleted in a copy, because a check could have put a link to the real project there.
+- The words are careful: "no check notices this part", never "the test is bad". A part can be a comment.
+
+## Tests by number and by name
+
+- The number of tests is read from the summary lines of the usual runners. Skipped tests do not count. An unknown output gives no number.
+- `--test-report` reads JUnit XML. A test is found again by its class and name. Node calls every class "test", so there the names of its suites are used.
+- Only files whose size or time changed during that round of checks are read: an old report would say that nothing was lost. A file that is cut off is not read.
+- Tests from a file that was not written again are listed apart as not seen: a build tool skips modules in which nothing changed, but the file of a deleted
+  test class stays behind too. The tool cannot tell the two apart, so it says so.
+- The tool sets no option or variable to get a report. It would change what your check does, and a second runner in the same check would overwrite the file.
+- It is a warning and not a verdict. Removing a test can be the task, and not every runner keeps its names the same.
+
+## Work that is only partly done
+
+`--must-change` takes the same patterns as `--allow`, and Git matches them. Every file that fits, before the task or after the job, must be in the changed files
+of the whole task. Otherwise the verdict is `incomplete`. The checks still run, because "7 of 10, and the tests pass" is what a correction needs. It is never
+taken from `--allow`, which names files that may change.
+
+## A copy for the whole job
+
+`--worktree` makes the copy before the first check, and then the job runs in it as if it were the repo.
+
+- It is no `git worktree`, which writes into `.git` of the user. It is a new Git repo in the run folder that reads the objects of the user's repo
+  (`objects/info/alternates`) and writes its own. Branches, tags and remote branches are copied as names. There is no remote, so nothing can be pushed.
+- Only the settings that decide what a file looks like are taken over, such as `core.autocrlf`. Others could start a program.
+- The files are a snapshot, so uncommitted and new files are there too. Staged files are there, but not staged.
+- Ignored files stay behind, and the report names them. Copying `.env` without being asked would leave secrets in the temporary folder. `--bring` refuses
+  `.git` and links.
+- It is not a wall. An agent that writes to the full path of the user's folder still reaches it, so the report says where the job was started, and not that
+  the folder is unchanged.
+- A repo inside the repo that is not a submodule, such as a `git worktree` of the user, is empty in the copy and named in the report.
+- Refused: submodules, and files with a Git filter such as LFS. In the copy they would be different files.
+- Refused too: on Windows, a check that starts a program of a virtual environment, such as `.venv\Scripts\pytest.exe`. It holds the path of the user's folder
+  and would test the files there, so it could be green for the wrong reason. `python -m pytest` stays in the copy.
+- The tool never applies the change itself. When no check fails, it prints the command and tries `git apply --check`.
+- The copy stays, because `--continue` and `--review` need it. Git objects that the user's repo throws away later (`git gc` after a rewritten history) are
+  then missing there too.
 
 ## A second opinion
 
@@ -95,8 +157,8 @@ Two Git tree snapshots, one before and one after, compared with `git diff`.
 
 - Why: a [fresh reviewer](https://code.claude.com/docs/en/best-practices) has not seen the reasoning behind the change, and at
   [Meesho](https://openai.com/business/customer-stories/meesho-code-review-codex) a separate agent checks each finding and leaves out what no code supports.
-- The tool builds the task from `brief.md` and `patch.diff`: the old task without the rules that the tool added, the patch as
-  data, and four questions. The rules are always the last part of `brief.md`, so the cut is at their last heading.
+- The tool builds the task from `result.json` and `patch.diff`: the old task without the rules that the tool added, the patch as
+  data, and four questions. The first one is to break the code: an input, what should come out, and what comes out.
 - The reviewer is not shown the report, the last lines of the writer, the verdict or the check results.
 - It is a job like any other, with its own run folder and verdict. `reviews` in its `result.json` names the first folder, where nothing is written.
 - The tool does not read or grade the findings, start a correction or run the checks. So `answered` exits 0, also with findings.
@@ -111,7 +173,7 @@ Two Git tree snapshots, one before and one after, compared with `git diff`.
 - The comparison starts at the files from before the first job. Until 0.4 it started at the files before the correction, and that gave wrong verdicts:
   a file that the first job changed outside `--allow` was gone from the next verdict, and putting it back counted as a new change.
 - The result of a check before the task is taken from the first job too, or a check that the first job broke would count as "failed before, passes now".
-- `--allow`, `--check`, `--model` and `--effort` are taken over and printed before the start. What is given again replaces the old. They are read from
+- `--allow`, `--must-change`, `--check`, `--test-report`, `--test-the-tests`, `--model` and `--effort` are taken over and printed before the start. What is given again replaces the old. They are read from
   `result.json`, so a program that an agent left behind could change them there. On macOS and Linux a file of another user is refused.
 - So the run folder keeps its Git objects, if the agent can be continued and they have at most 50 MB. A correction copies them into its own folder, so each
   run folder is complete without the others.
@@ -157,4 +219,4 @@ The tool never commits. You, or your agent, review the patch and commit.
 
 ## Not built
 
-`prove` with a job that looks for files written outside the repo, worktrees, parallel runs, saved lanes.
+`prove` with a job that looks for files written outside the repo, a queue for parallel runs, saved lanes.
