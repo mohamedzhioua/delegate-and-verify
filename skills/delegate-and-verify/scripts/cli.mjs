@@ -121,7 +121,7 @@ export function render(r) {
   }
   if (r.changedNow?.length) out.push(`  This job changed: ${r.changedNow.slice(0, 20).join(', ')}${r.changedNow.length > 20 ? ` and ${r.changedNow.length - 20} more` : ''}`);
   if (r.checks.length) {
-    out.push('', r.task.joined ? 'Checks (before: before the first job)' : 'Checks');
+    out.push('', r.task.joined ? 'Checks ("before" is before the first job)' : 'Checks');
     for (const c of r.checks) out.push(`  ${c.command}: ${c.state}${c.after ? ` (exit ${c.after.exitCode ?? 'none'}, ${c.after.seconds} s, ${c.after.outputLines} lines of output)` : ''}`);
   }
   if (r.lookAtFirst.length) {
