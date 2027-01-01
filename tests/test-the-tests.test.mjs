@@ -152,7 +152,7 @@ describe('the new tests on the old code', { concurrency: 3 }, () => {
     const reason = async (files, options) => { const r = await tryIt(project(), files, options); assert.equal(r.verdict, 'checks_passed', render(r)); assert.ok(r.testTheTests.reason ?? r.testTheTests.oldCode.reason); noCopy(r); return render(r); };
     assert.match(await reason(FIX), /New tests on the old code: not tried, because the job added or changed no file that is named like a test\./);
     assert.match(await reason(WEAK), /every file that the job changed is named like a test/);
-    assert.match(await reason([...FIX, ...GOOD], { checks: ['node check.cjs'] }), /a check failed before the job and passes now, and that already shows more/);
+    assert.match(await reason([...FIX, ...GOOD], { checks: ['node check.cjs'] }), /a check failed before the job already, so a failure there would show nothing new/);
     const dir = project();
     put(dir, { 'node_modules/dep/index.js': '' });
     const slow = await tryIt(dir, [...FIX, ...GOOD], { copyLimitMs: -1 });

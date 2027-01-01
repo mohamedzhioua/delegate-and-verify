@@ -102,10 +102,10 @@ user when a file like `.env` changed.
 
 What the lines in capitals mean:
 
-- `ONLY TESTS OR SETTINGS CHANGED`: a check is green, but no code was repaired. That is right only if the task was to change tests or settings. If not, ask
-  for the repair in the code, with the tests as they were (step 5).
-- `FAILED TESTS, EXIT CODE 0`: a failing test no longer makes the check fail. Find in the patch what hides it, and have it taken out. Then look at the
-  failing test.
+- `ONLY TESTS OR SETTINGS CHANGED`: read the patch. It can be right: the test was wrong, or the repair is a setting or a package. If the check is only easier
+  to pass now, ask for the repair in the code, with the tests as they were (step 5).
+- `FAILED TESTS, EXIT CODE 0`: a failing test may not make the check fail. Look for what hides it, in the patch and in the check as it was. If the job put
+  it there, have it taken out, and then look at the failing test. A test that passed in a second try looks the same.
 - `PASSES THERE TOO`: no new test shows the change. After a bug fix or new behaviour, ask for one that fails on the old code (step 5). After a refactor
   this is right, so ask for nothing.
 - `FAILS THERE` under "Old tests on the new code": the check is green only because an old test was changed. Unless the task asked for other behaviour, the

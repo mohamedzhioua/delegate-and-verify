@@ -67,8 +67,9 @@ export function countTestsIn(log) {
 
 // A sentence when a check passes although its own output names failed tests. Not when it was like that before the job.
 export function failedButGreen({ command, before, after }) {
-  if (after?.exitCode !== 0 || !after.failed || (before?.exitCode === 0 && before.failed >= after.failed)) return null;
-  return `FAILED TESTS, EXIT CODE 0: "${command}" ends with exit code 0, but its output names ${after.failed} failed test${after.failed === 1 ? '' : 's'}. So a failing test does not make this check fail. Look in the patch for what hides it, such as "|| true" or "exit 0".`;
+  if (after?.exitCode !== 0 || !after.failed) return null;
+  if (before?.exitCode === 0 && (before.failed === undefined || before.failed >= after.failed)) return null; // undefined: by a version that did not count them
+  return `FAILED TESTS, EXIT CODE 0: "${command}" ends with exit code 0, but its output names ${after.failed} failed test${after.failed === 1 ? '' : 's'}. So a failing test may not make this check fail. Look for what hides it, such as "|| true" or "exit 0", in the patch and in the check as it was.`;
 }
 
 // A sentence when a check that passes ran fewer tests than before the job.

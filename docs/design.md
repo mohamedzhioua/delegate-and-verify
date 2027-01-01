@@ -117,8 +117,8 @@ the verdict nor the exit code. Most of it came from users on Reddit.
 
 ## Tests by number and by name
 
-- A check that failed and is green now, while only tests, settings and texts changed, gets a loud note and no other verdict: a test can be wrong, and then
-  this is the right change. The note speaks of names only. A script that the check starts does not count here, because `node src/cli.js --selftest` starts
+- A check that failed and is green now, while only tests, settings and texts changed, gets a loud note and no other verdict: a test can be wrong, and a
+  setting can hold the repair. The note speaks of names only. A script that the check starts does not count here, because `node src/cli.js --selftest` starts
   the product itself.
 - Which files a check starts is read from the words of the check and from the scripts in `package.json`, before and after the job. Brackets, `cd`, options
   before the file and scripts of other packages leave a doubt, so nothing is said there. What a script loads is not followed.

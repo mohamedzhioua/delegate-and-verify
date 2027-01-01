@@ -42,7 +42,7 @@ Last lines from the agent
 | it changed a file that you did not allow | `out_of_scope`, with the name |
 | a check is red | `checks_failed`, with the last lines of the log |
 | it updated 7 of 10 files | [`incomplete`](#is-the-work-only-partly-done), with the other 3 |
-| it repaired nothing and changed only the tests or the test settings | `ONLY TESTS OR SETTINGS CHANGED` |
+| it changed only tests or settings, and no code | `ONLY TESTS OR SETTINGS CHANGED` |
 | it hid a failing test, as in `npm test \|\| exit 0` | `FAILED TESTS, EXIT CODE 0` |
 | it made a test easier | the old line that is gone, under ["Look at these first"](#reading-the-output) |
 | its new test would pass without the fix too | ["PASSES THERE TOO"](#are-the-tests-any-good), with `--test-the-tests` |
@@ -136,7 +136,7 @@ Exit code 2 means that the command had a mistake, or that the tool cannot handle
 - **The strongest proof:** write the failing test yourself, then delegate the fix and leave the tests out of `--allow`. If the agent changes the test, the job ends as `out_of_scope`.
 - **"Look at these first"** appears when the agent changed test files, check settings or a script that your check starts, because a green check means less when the test was edited. It says if a test is new, changed or deleted, and shows the lines that are gone from an old test or script. That is where an assertion gets looser without a word.
 - **A check that fails shows its last lines,** straight from its log and not from an agent (only stack lines are left out). So does a check that failed before and passes now, because it may have failed for another reason than you think.
-- **`ONLY TESTS OR SETTINGS CHANGED`** means that a check turned green although no code file changed. That is fine when the test was wrong. Otherwise nothing was repaired. **`FAILED TESTS, EXIT CODE 0`** means that the check passes while its own output names failed tests. Both are warnings and do not change the verdict. To be sure, give `--allow "src/**"`: then such a job ends as `out_of_scope`.
+- **`ONLY TESTS OR SETTINGS CHANGED`** means that a check turned green, and every changed file is named like a test, a setting or a text. That is fine when the test was wrong or a package was the problem. If not, the check is only easier to pass. **`FAILED TESTS, EXIT CODE 0`** means that the check passes while its own output names failed tests. Both are warnings and do not change the verdict. To be sure, allow the code without the tests, such as `--allow "src/**"` when the tests are in `test/`: then such a job ends as `out_of_scope`.
 - **`38 tests ran, 41 before`:** the tool reads the number of tests from the output of the usual test runners and warns when it fell. An output that it does not know gives no number. [By name](#which-tests-are-lost) is better.
 - **Files that Git ignores,** such as `.env`, are not in the patch. If the job changed, deleted or added one, its name is listed. Ignored folders are not looked into.
 - **"Changed while the checks ran"** appears when your checks wrote files. They are not in the patch and do not change the verdict.

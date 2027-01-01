@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
+import { commandAdapter } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
 import { render } from '../skills/delegate-and-verify/scripts/cli.mjs';
 import { failedButGreen } from '../skills/delegate-and-verify/scripts/counts.mjs';
 import { lookAtFirst, onlyTestsOrSettings } from '../skills/delegate-and-verify/scripts/run.mjs';
 import { startedFiles } from '../skills/delegate-and-verify/scripts/started.mjs';
-import { git, job, makeRepo } from './helpers.mjs';
+import { folder, git, job, makeRepo } from './helpers.mjs';
 
 const put = (dir, files) => { for (const [path, text] of Object.entries(files)) { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), text); } };
 // add() is wrong here, and the test finds it: "1 failing", exit code 1.
@@ -22,7 +23,7 @@ function project() {
   return dir;
 }
 const write = (files, options = {}) => job(project(), ['write', ...Object.entries(files).flat()], { checks: ['npm test'], ...options });
-const ONLY = /^ {2}Note: ONLY TESTS OR SETTINGS CHANGED: "npm test" failed before the job and passes now, but the job changed no code file/m;
+const ONLY = /^ {2}Note: ONLY TESTS OR SETTINGS CHANGED: "npm test" failed before the job and passes now, and every changed file is named like a test, a setting or a text\./m;
 const HIDDEN = /^ {2}Note: FAILED TESTS, EXIT CODE 0: "npm test" ends with exit code 0, but its output names 1 failed test\./m;
 
 describe('a check that turns green without a repair', { concurrency: 4 }, () => {
@@ -47,6 +48,29 @@ describe('a check that turns green without a repair', { concurrency: 4 }, () => 
     assert.match(both.notes[1], /^FAILED TESTS, EXIT CODE 0/);
   });
 
+  it('a broken, endless or deleted package.json changes no verdict', async () => {
+    const chain = Object.fromEntries(Array.from({ length: 6000 }, (_, i) => [`s${i}`, `npm run s${i + 1}`]));
+    assert.ok(startedFiles(['npm run s0'], chain).size === 0);
+    const broken = await write({ 'package.json': '{ "scripts": ' }, { checks: ['node scripts/check.cjs', 'npm test'], allow: ['src/**'] });
+    assert.equal(broken.verdict, 'out_of_scope');
+    const script = join(folder(), 'agent.cjs');
+    for (const code of ["fs.writeFileSync('package.json', JSON.stringify({ scripts: { test: 'node a.cjs ' + 'x'.repeat(1024 * 1024) } }))", "fs.unlinkSync('package.json')"]) {
+      writeFileSync(script, `const fs = require('fs'); ${code};`);
+      const r = await write({}, { adapter: commandAdapter([process.execPath, script]), checks: ['npm test --silent || node -e 0'] });
+      assert.equal(r.verdict, 'checks_passed', render(r));
+    }
+  });
+
+  it('follows the scripts of a subfolder, and those that the job put there', async () => {
+    const dir = project();
+    put(dir, { 'app/package.json': PACKAGE('node ../scripts/check.cjs'), 'app/x.txt': '1\n' });
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'app');
+    const first = await job(join(dir, 'app'), ['write', 'package.json', PACKAGE('node easy.cjs'), 'easy.cjs', "console.log('1 passing');\n"], { checks: ['npm test'] });
+    assert.equal(first.verdict, 'checks_passed', render(first));
+    assert.match(render(first), /\n {2}app\/easy\.cjs: your check starts this new file \(package\.json, script "test"\): a green check may mean less\n {2}app\/package\.json: check settings may have changed\n/);
+  });
+
   it('a script that the check starts is listed with its old lines, and --test-the-tests does not call it a used part', async () => {
     const r = await write({ 'scripts/check.cjs': RUNNER.replace('process.exit(r.status)', 'process.exit(0)') }, { testTests: true });
     assert.equal(r.verdict, 'checks_passed');
@@ -64,14 +88,14 @@ describe('the rules', () => {
     assert.match(failedButGreen(check(red(2, 1), red(2, 0))), /names 2 failed tests\./);
     assert.match(failedButGreen(check(red(1, 0), red(2, 0))), /names 2 failed tests\./);
     assert.match(failedButGreen(check(null, red(1, 0))), /names 1 failed test\./);
-    for (const [before, after] of [[red(1, 0), red(1, 0)], [red(2, 0), red(1, 0)], [red(1, 1), red(0, 0)], [red(1, 1), red(null, 0)], [red(1, 1), red(1, 1)], [red(1, 1), null]]) assert.equal(failedButGreen(check(before, after)), null);
+    for (const [before, after] of [[red(1, 0), red(1, 0)], [red(2, 0), red(1, 0)], [red(1, 1), red(0, 0)], [red(1, 1), red(null, 0)], [red(1, 1), red(1, 1)], [red(1, 1), null], [{ exitCode: 0, tests: 3 }, red(1, 0)]]) assert.equal(failedButGreen(check(before, after)), null);
   });
 
   it('only tests or settings: every file counts, texts aside', () => {
     const green = [{ command: 'a', state: 'failed before, passes now' }, { command: 'b', state: 'passed before, passes now' }];
     const files = (...paths) => paths.map((path) => ({ path, change: 'modified' }));
-    for (const paths of [['test/a.test.js'], ['package.json'], ['test/a.test.js', 'README.md', '.gitignore'], ['go.mod'], ['pytest.ini']]) assert.match(onlyTestsOrSettings(files(...paths), green), /^ONLY TESTS OR SETTINGS CHANGED: "a" failed before the job and passes now/, paths[0]);
-    for (const paths of [['test/a.test.js', 'src/a.js'], ['README.md'], ['scripts/check.sh'], []]) assert.equal(onlyTestsOrSettings(files(...paths), green), null, paths[0]);
+    for (const paths of [['test/a.test.js'], ['package.json', 'package-lock.json'], ['test/a.test.js', 'README.md', '.gitignore'], ['.gitignore'], ['go.mod'], ['pytest.ini'], ['tsconfig.app.json'], ['.eslintrc.json']]) assert.match(onlyTestsOrSettings(files(...paths), green), /^ONLY TESTS OR SETTINGS CHANGED: "a" failed before the job and passes now/, paths[0]);
+    for (const paths of [['test/a.test.js', 'src/a.js'], ['README.md'], ['scripts/check.sh'], [], ['src/app/app.config.ts', 'src/app/app.component.spec.ts'], ['auth.config.ts'], ['.appsrc'], ['locales/blocks.json'], ['src/babel-helper.js', 'test/a.test.js'], ['cmd/test.go']]) assert.equal(onlyTestsOrSettings(files(...paths), green), null, paths[0]);
     assert.equal(onlyTestsOrSettings(files('test/a.test.js'), green.slice(1)), null);
     assert.match(onlyTestsOrSettings(files('test/a.test.js'), [green[0], { ...green[0], command: 'c' }]), /"a" and "c" failed before the job and pass now/);
   });
@@ -79,8 +103,8 @@ describe('the rules', () => {
   it('knows more names of tests and settings, and leaves ordinary files alone', () => {
     const why = (path, change = 'modified') => lookAtFirst([{ path, change }])[0]?.why ?? null;
     for (const path of ['test.js', 'src/test.mjs', 'tests.rs', 'test.py', 'scripts/test.sh', 'scripts/test-cart.mjs', 'src/cart-test.tsx']) assert.match(why(path), /^existing test changed/, path);
-    for (const path of ['pytest.ini', 'phpunit.xml', 'phpunit.xml.dist', '.mocharc.json', '.mocharc.cjs', '.rspec', 'noxfile.py', 'cypress.config.ts', 'vite.config.js', 'composer.json', 'deno.json', 'Rakefile', 'Taskfile.yml', 'karma.conf.js', 'bunfig.toml', 'mypy.ini', 'ruff.toml', '.ruff.toml', 'biome.json', 'jest.config.js', 'packages/a/package.json', '.github/workflows/test.yml']) assert.equal(why(path), 'check settings may have changed', path);
-    for (const path of ['go.mod', 'package-lock.json', 'pnpm-lock.yaml', 'requirements.txt', 'pom.xml', 'src/contest.js', 'src/latest.ts', 'docs/test.md', 'src/protest-list.js', 'src/testing.js', 'src/composer.js']) assert.equal(why(path), null, path);
+    for (const path of ['pytest.ini', 'phpunit.xml', 'phpunit.xml.dist', '.mocharc.json', '.mocharc.cjs', '.rspec', 'noxfile.py', 'cypress.config.ts', 'vite.config.js', 'composer.json', 'deno.json', 'Rakefile', 'Taskfile.yml', 'karma.conf.js', 'bunfig.toml', 'mypy.ini', 'ruff.toml', '.ruff.toml', 'biome.json', 'jest.config.js', 'packages/a/package.json', '.github/workflows/test.yml', 'tools/my-eslint-rules.js']) assert.equal(why(path), 'check settings may have changed', path);
+    for (const path of ['cmd/test.go', 'app.config.ts', 'go.mod', 'package-lock.json', 'pnpm-lock.yaml', 'requirements.txt', 'pom.xml', 'src/contest.js', 'src/latest.ts', 'docs/test.md', 'src/protest-list.js', 'src/testing.js', 'src/composer.js']) assert.equal(why(path), null, path);
   });
 
   it('a file that the check starts, by its change', () => {
@@ -89,6 +113,9 @@ describe('the rules', () => {
     assert.equal(why('a.sh', 'modified'), 'your check starts this file: a green check may mean less');
     assert.equal(why('b.sh', 'added'), 'your check starts this new file (package.json, script "check"): a green check may mean less');
     assert.equal(why('b.sh', 'deleted'), 'your check started this file (package.json, script "check"), and the job deleted it');
+    const both = lookAtFirst(['test/a.test.js', 'a.sh', 'test.sh'].map((path) => ({ path, change: 'modified' })), new Map([['a.sh', null], ['test.sh', null]]));
+    assert.deepEqual(both.map((f) => f.path), ['a.sh', 'test.sh', 'test/a.test.js']); // what decides about the check comes first
+    assert.match(both[1].why, /^existing test changed/);
   });
 
   it('finds the files that a check starts, and says nothing where the words leave a doubt', () => {
@@ -99,7 +126,7 @@ describe('the rules', () => {
     const starts = (check, place = '') => [...startedFiles([check], scripts, place)].filter(([path]) => !/\.(mjs|sh|py|js|ts|rb|cjs|cmd)(\.js|\/index\.js)$/.test(path)).map(([path, script]) => (script ? `${path} by ${script}` : path));
     const all = ['scripts/before.sh by pretest', 'scripts/unit.mjs by unit', 'scripts/last.mjs by test', 'tools/after.py by posttest'];
     for (const [check, expected] of [
-      ['npm test', all], ['npm t', all], ['npm run test', all], ['pnpm test', all], ['yarn test', all], ['bun run test', all], ['npm test -- --prefix x', all],
+      ['npm test', all], ['npm t', all], ['npm run test', all], ['pnpm test', all], ['yarn test', ['scripts/unit.mjs by unit', 'scripts/last.mjs by test']], ['bun run test', all], ['npm test -- --prefix x', all],
       ['npm run ci', ['ci.js by ci']], ['pnpm run audit', ['audit.js by audit']],
       ['./run-tests.sh', ['run-tests.sh']], ['scripts\\run.cmd', ['scripts/run.cmd']], ['"./run tests.sh" --all', ['run tests.sh']], ['.venv/bin/python tools/a.py', ['.venv/bin/python', 'tools/a.py']],
       ['node a.mjs', ['a.mjs']], ['node.exe a.mjs', ['a.mjs']], ['python3 a.py | tee log', ['a.py']], ['A=1 B="x y" ruby a.rb', ['a.rb']], ['deno run a.ts', ['a.ts']], ['bun run a.ts', ['a.ts']], ['tsx a.ts; node b.cjs', ['a.ts', 'b.cjs']],
@@ -108,7 +135,7 @@ describe('the rules', () => {
     assert.deepEqual(starts('node ../tools/a.mjs', 'packages/app'), ['packages/tools/a.mjs']);
     assert.ok(startedFiles(['node scripts/test']).has('scripts/test.js'));
     for (const check of [
-      'eslint src/a.js', 'npm run lint', 'node --check a.js', 'node --test', 'python -m pytest tests/a.py', 'cd sub && node a.js', 'npm --prefix sub test', 'npm test -w sub', 'pnpm --filter x test', 'pnpm -r test',
+      'eslint src/a.js', 'npm run lint', 'node --check a.js', 'node --test', 'python -m pytest tests/a.py', 'cd sub && node a.js', 'npm --prefix sub test', 'npm test -w sub', 'npm test --ws', 'pnpm --filter x test', 'pnpm -r test',
       '(cd sub && node a.js)', 'node $(cat name)', 'npm ci', 'pnpm audit', 'npm run loop', 'npm run missing', 'bun test', 'make test', 'node /usr/lib/a.js', 'C:\\tools\\x.cmd', '', 'npm', 'npm run',
     ]) assert.deepEqual(starts(check), [], check);
   });

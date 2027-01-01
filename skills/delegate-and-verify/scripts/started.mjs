@@ -4,8 +4,9 @@ import { posix } from 'node:path';
 
 const PROGRAMS = /^(?:node|bun|deno|tsx|python3?|sh|bash|pwsh|ruby|php)$/;
 const MANAGERS = /^(?:npm|pnpm|yarn|bun)$/;
+const MOST_SCRIPTS = 200;
 const LEAVES = /^(?:cd|chdir|pushd|popd)$/; // the rest runs in another folder
-const ELSEWHERE = /^(?:-w|-ws|-r|-C|-F|--(?:prefix|workspaces?|filter|recursive|dir|cwd)(?:=.*)?)$/; // the script of another package
+const ELSEWHERE = /^(?:-w|--?ws|-r|-C|-F|--(?:prefix|workspaces?|filter|recursive|dir|cwd)(?:=.*)?)$/; // the script of another package
 const SHORT = { t: 'test', tst: 'test' };
 const ONLY_NPM = /^(?:test|start|stop|restart)$/; // the scripts that npm starts without the word "run"
 // Commands of pnpm and yarn. A script with such a name needs the word "run".
@@ -31,9 +32,9 @@ export function startedFiles(checks, scripts = {}, place = '') {
     const path = posix.join(place.replaceAll('\\', '/'), word.replaceAll('\\', '/'));
     for (const name of forNode ? [path, `${path}.js`, `${path}/index.js`] : [path]) if (!found.has(name)) found.set(name, script);
   };
-  const readScript = (name) => {
-    for (const each of [`pre${name}`, name, `post${name}`]) {
-      if (seen.has(each) || !Object.hasOwn(scripts, each) || typeof scripts[each] !== 'string') continue;
+  const readScript = (name, around) => {
+    for (const each of around ? [`pre${name}`, name, `post${name}`] : [name]) {
+      if (seen.size >= MOST_SCRIPTS || seen.has(each) || !Object.hasOwn(scripts, each) || typeof scripts[each] !== 'string') continue;
       seen.add(each);
       read(scripts[each], each);
     }
@@ -50,7 +51,7 @@ export function startedFiles(checks, scripts = {}, place = '') {
         if (words.slice(1, end < 0 ? undefined : end).some((word) => ELSEWHERE.test(word))) continue;
         const name = runs ? third : SHORT[next] ?? next;
         if (name && (runs || (program === 'npm' ? ONLY_NPM.test(name) : program !== 'bun' && !OWN.test(name)))) {
-          if (Object.hasOwn(scripts, name)) { readScript(name); continue; }
+          if (Object.hasOwn(scripts, name)) { readScript(name, program !== 'yarn'); continue; } // Yarn 2 and later run no `pre` and `post`
         }
       }
       if (!PROGRAMS.test(program)) continue;

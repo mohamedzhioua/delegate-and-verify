@@ -62,7 +62,7 @@ export async function testTheTests({ repo, runDir, place, start, after, checks, 
       const no = (reason) => ({ reason, outcome: 'not_tested', files, checks: [], newTests: [] });
       if (!files.length) return no('the job added or changed no file that is named like a test');
       if (checks.some((c) => !c.before)) return no('a check has no result from before the job');
-      if (checks.some((c) => c.before.exitCode !== 0)) return no('a check failed before the job and passes now, and that already shows more');
+      if (checks.some((c) => c.before.exitCode !== 0)) return no('a check failed before the job already, so a failure there would show nothing new');
       // With changed settings, the old ones may not have started the new tests. Then a green run says nothing.
       const { tests: seen, ...judged } = await experiment(await withEntries(repo, runDir, start, tests), 'old-code', 'the new tests on the old code', { least: (c) => c.after.tests, mayPass: newSettings ? 'new settings' : null });
       const found = new Map((seen ?? []).map((t) => [t.name, t]));

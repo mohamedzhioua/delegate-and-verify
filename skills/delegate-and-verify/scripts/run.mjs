@@ -56,17 +56,19 @@ const WHY_TEST = {
 const whyTest = ({ path, change }) => WHY_TEST[TEST_DATA.test(path) ? 'data' : 'test'][change] ?? null;
 const changedTest = (path) => WHY_TEST[TEST_DATA.test(path) ? 'data' : 'test'].other;
 const TEST_PATHS = [
-  /(^|\/)tests?\.([cm]?[jt]sx?|py|rb|php|sh|bash|ps1|lua|exs?|pl|jl|r|dart|swift|go|rs|c|cc|cpp|java|kt|cs)$|(^|\/)(test-[^/]+|[^/]+-test)\.[cm]?[jt]sx?$/i, // test.js, test-cart.mjs, cart-test.ts
+  /(^|\/)tests?\.([cm]?[jt]sx?|py|rb|php|sh|bash|ps1|lua|exs?|pl|jl|r|dart|swift|rs|c|cc|cpp|java|kt|cs)$|(^|\/)(test-[^/]+|[^/]+-test)\.[cm]?[jt]sx?$/i, // test.js, test-cart.mjs, cart-test.ts
   /(^|\/)(tests?|__tests__|specs?|__snapshots__|e2e|cypress)\/|\.(test|spec|e2e|cy)\.[^/]+$|(^|\/)(test_[^/]+|tests|conftest)\.py$|_(test|spec)\.[^/.]+$/i,
   TEST_DATA,
   /(^|\/)[^/]*Tests?\/|Tests?\.(cs|fs|vb|java|kt|scala|swift|php)$|Spec\.(kt|scala)$/, // MyApp.Tests/, UserTests.cs, UserTest.java
 ];
 const isTest = (path) => TEST_PATHS.some((pattern) => pattern.test(path));
 // They set up a test runner or a linter, or hold the commands of checks.
-const SETTINGS_OF_CHECKS = /(^|\/)(package\.json|composer\.json|deno\.jsonc?|Makefile|justfile|Rakefile|Taskfile\.ya?ml|noxfile\.py|pyproject\.toml|tox\.ini|setup\.cfg|Cargo\.toml|\.?pytest\.(ini|toml)|phpunit\.xml(\.dist)?|\.mocharc(\.[^/]+)?|\.rspec|(cypress|vite)\.config\.[^/]+|karma\.conf\.[^/]+|bunfig\.toml|\.?mypy\.ini|\.?ruff\.toml|biome\.jsonc?|[^/]*(jest|vitest|playwright|eslint|babel|tsconfig)[^/]*)$|^\.github\//i;
+const SETTINGS_OF_CHECKS = /(^|\/)(package\.json|composer\.json|deno\.jsonc?|Makefile|justfile|Rakefile|Taskfile\.ya?ml|noxfile\.py|pyproject\.toml|tox\.ini|setup\.cfg|Cargo\.toml|\.?pytest\.(ini|toml)|phpunit\.xml(\.dist)?|\.mocharc(\.[^/]+)?|\.rspec|(cypress|vite)\.config\.[^/]+|karma\.conf\.[^/]+|bunfig\.toml|\.?mypy\.ini|\.?ruff\.toml|biome\.jsonc?|\.?(jest|vitest|playwright|eslint|babel|tsconfig)(rc)?(\.[^/]+)?)$|^\.github\//i;
+const NAMES_A_TOOL = /(^|\/)[^/]*(jest|vitest|playwright|eslint|babel|tsconfig)[^/]*$/i; // also code, such as src/babel-helper.js
 // What also decides which tests run, or with which packages. Too ordinary for the report, but after such a change the old code cannot be tried fairly.
-const PROJECT_FILES = /(^|\/)([^/]*\.config\.[^/]+|\.[^/]*rc(\.[^/]+)?|[^/]*lock[^/]*\.(json|yaml|yml)|npm-shrinkwrap\.json|pnpm-workspace\.yaml|[^/]+\.lockb?|(nx|turbo|project)\.jsonc?|setup\.py|requirements[^/]*\.txt|Pipfile|go\.(mod|sum|work)|Gemfile|mix\.exs|phpunit[^/]*|pom\.xml|CMakeLists\.txt|(BUILD|WORKSPACE|MODULE)(\.bazel)?|Package\.swift|project\.pbxproj|[^/]*\.(gradle|gradle\.kts|csproj|fsproj|vbproj|sln|slnx|props|targets|cmake))$/i;
-const isSetting = (path) => SETTINGS_OF_CHECKS.test(path) || PROJECT_FILES.test(path);
+const PROJECT_FILES = /(^|\/)((package|pnpm)-lock\.(json|yaml)|npm-shrinkwrap\.json|pnpm-workspace\.yaml|[^/]+\.lockb?|(nx|turbo|project)\.jsonc?|setup\.py|requirements[^/]*\.txt|Pipfile|go\.(mod|sum|work)|Gemfile|mix\.exs|phpunit[^/]*|pom\.xml|CMakeLists\.txt|(BUILD|WORKSPACE|MODULE)(\.bazel)?|Package\.swift|project\.pbxproj|[^/]*\.(gradle|gradle\.kts|csproj|fsproj|vbproj|sln|slnx|props|targets|cmake))$/i;
+const MAY_BE_CODE = /(^|\/)([^/]*\.config\.[^/]+|\.[^/]*rc(\.[^/]+)?|[^/]*lock[^/]*\.(json|yaml|yml))$/i; // app.config.ts can hold the repair
+const isSetting = (path) => [SETTINGS_OF_CHECKS, NAMES_A_TOOL, PROJECT_FILES, MAY_BE_CODE].some((pattern) => pattern.test(path));
 const GIT_RULES = /(^|\/)\.(gitignore|gitattributes)$/;
 // `started` holds the files that a check starts, each with the script of package.json that names it, or null.
 const byScript = (script) => (script ? ` (package.json, script "${script}")` : '');
@@ -81,19 +83,20 @@ export function lookAtFirst(files, started = new Map()) {
   const found = [];
   const look = (fits, why) => { for (const file of files) if (fits(file.path) && !found.some((f) => f.path === file.path)) found.push({ path: file.path, why: why(file) }); };
   look((path) => GIT_RULES.test(path), () => 'Git rules changed: files may be hidden from this report');
-  look(isTest, (file) => whyTest(file) ?? `${changedTest(file.path)}: a green check may mean less`);
-  look((path) => started.has(path), (file) => whyStarted(file, started));
-  look((path) => SETTINGS_OF_CHECKS.test(path), () => 'check settings may have changed');
+  const ofTest = (file) => whyTest(file) ?? `${changedTest(file.path)}: a green check may mean less`;
+  look((path) => started.has(path), (file) => (isTest(file.path) ? ofTest(file) : whyStarted(file, started)));
+  look(isTest, ofTest);
+  look((path) => SETTINGS_OF_CHECKS.test(path) || NAMES_A_TOOL.test(path), () => 'check settings may have changed');
   return found;
 }
 
-// A check turned green, and no file changed in which code could have been repaired. Said of names only: a test can be wrong, and then this is right.
-// A file that the check starts does not count here, because it can be the product itself.
+// A check turned green, and only files changed that are named like tests, settings or texts. It speaks of names, because a test can be wrong, and a
+// setting can hold the repair. A file that the check starts does not count, because it can be the product itself.
 export function onlyTestsOrSettings(files, checks) {
   const green = checks.filter((c) => c.state === 'failed before, passes now').map((c) => `"${c.command}"`);
-  const notCode = (path) => isTest(path) || isSetting(path);
-  if (!green.length || !files.some((f) => notCode(f.path)) || !files.every((f) => notCode(f.path) || GIT_RULES.test(f.path) || FOR_PEOPLE.test(f.path))) return null;
-  return `ONLY TESTS OR SETTINGS CHANGED: ${green.join(' and ')} failed before the job and ${green.length === 1 ? 'passes' : 'pass'} now, but the job changed no code file, only files named like tests or settings. So nothing shows that the code was repaired. That is right only if the task was to change them.`;
+  const named = (path) => isTest(path) || [SETTINGS_OF_CHECKS, PROJECT_FILES, GIT_RULES].some((pattern) => pattern.test(path));
+  if (!green.length || !files.some((f) => named(f.path)) || !files.every((f) => named(f.path) || FOR_PEOPLE.test(f.path))) return null;
+  return `ONLY TESTS OR SETTINGS CHANGED: ${green.join(' and ')} failed before the job and ${green.length === 1 ? 'passes' : 'pass'} now, and every changed file is named like a test, a setting or a text. Read the patch: is something repaired there, such as a wrong test or the version of a package, or is the check only easier to pass?`;
 }
 
 // The real path, also when the last parts do not exist yet.
@@ -441,7 +444,7 @@ export async function runJob(options) {
       result.newIgnored = [...ignoredAfter.keys()].filter((path) => !ignoredBefore.has(path) || earlier?.newIgnored.includes(path));
       result.changedIgnored = [...ignoredBefore].filter(([path, state]) => !result.newIgnored.includes(path) && (!ignoredAfter.has(path) || !sameIgnored(ignoredAfter.get(path), state) || earlier?.changedIgnored.includes(path))).map(([path]) => path);
       const from = whole ? task.start : before;
-      started = await startedBy(from, after);
+      started = await startedBy(from, after).catch(() => new Map()); // a hint: it must not change a verdict
       result.lookAtFirst = lookAtFirst(result.files, started);
       const edited = result.files.filter((f) => f.change === 'modified' && (isTest(f.path) || started.has(f.path)) && !GIT_RULES.test(f.path)).map((f) => f.path).slice(0, 40);
       for (const [path, { gone, added }] of await goneLines(repo, runDir, from, after, edited)) {
