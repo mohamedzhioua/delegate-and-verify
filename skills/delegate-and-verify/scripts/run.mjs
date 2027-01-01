@@ -4,6 +4,7 @@ import { cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { SETTINGS, UsageError, changedFiles, cleanEnv, compare, gitState, gitStateChanges, ignoredFiles, openRepo, startOfTask, takeSnapshot, toPattern } from './snapshot.mjs';
+import { testsOnOldCode } from './old-code.mjs';
 import { CannotStart, NotFound, findProgram, watch } from './process.mjs';
 
 export const SCHEMA = 'delegate-and-verify/1';
@@ -16,6 +17,10 @@ const ORDER = ['not_started', 'stopped', 'timed_out', 'stalled', 'agent_failed',
 
 export const PROVES = 'Proves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff.';
 const GREEN_BEFORE = 'Every check passed before the job too, so on their own they do not show that this change works. Look in the patch for a test that fails without it.';
+const AFTER_OLD_CODE = {
+  fails_without_change: 'Every check passed before the job too. On the old code the new tests fail, so they need the change. Read them in the patch to see if they test the right thing.',
+  passes_without_change: 'Every check passed before the job too, and still passes when the new tests run on the old code. Nothing here shows that this change works.',
+};
 const PROVES_NO_SCOPE = 'Proves: what changed, that your checks exit 0. Scope was not limited (no --allow). Does not prove the change is correct. Read patch.diff.';
 
 export const VERDICTS = [...ORDER, 'checks_passed', 'answered'];
@@ -38,10 +43,16 @@ function footer({ readOnly, allow, checks, earlier }) {
 }
 
 const TEST_FILE = { added: 'new test: make sure it fails without the change', deleted: 'test deleted' };
+const TEST_PATHS = [
+  /(^|\/)(tests?|__tests__|specs?|__snapshots__)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|_test\.(go|py|rb|exs)$|(^|\/)conftest\.py$/i,
+  /(^|\/)[^/]*Tests?\/|(Tests?|Spec)\.(cs|fs|vb|java|kt|scala|swift|php)$/, // MyApp.Tests/, UserTests.cs, UserTest.java
+];
+const isTest = (path) => TEST_PATHS.some((pattern) => pattern.test(path));
+const SETTINGS_OF_CHECKS = /(^|\/)(package\.json|Makefile|justfile|pyproject\.toml|tox\.ini|setup\.cfg|Cargo\.toml|[^/]*(jest|vitest|playwright|eslint|babel|tsconfig)[^/]*)$|^\.github\//i;
 const LOOK_AT_FIRST = [
   [/(^|\/)\.(gitignore|gitattributes)$/, 'Git rules changed: files may be hidden from this report'],
-  [/(^|\/)(tests?|__tests__|specs?|__snapshots__)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|_test\.(go|py|rb|exs)$|(^|\/)conftest\.py$/i, ({ change }) => TEST_FILE[change] ?? 'existing test changed: a green check may mean less'],
-  [/(^|\/)(package\.json|Makefile|justfile|pyproject\.toml|tox\.ini|setup\.cfg|Cargo\.toml|[^/]*(jest|vitest|playwright|eslint|babel|tsconfig)[^/]*)$|^\.github\//i, 'check settings may have changed'],
+  [{ test: isTest }, ({ change }) => TEST_FILE[change] ?? 'existing test changed: a green check may mean less'],
+  [SETTINGS_OF_CHECKS, 'check settings may have changed'],
 ];
 
 export function lookAtFirst(files) {
@@ -112,11 +123,11 @@ function lock(top, longestMs) {
   throw new UsageError('Could not lock this repo for the job.');
 }
 
-async function runCheck(command, { cwd, logPath, timeoutMs, signal }) {
+async function runCheck(command, { cwd, logPath, timeoutMs, signal, env = {} }) {
   const log = createWriteStream(logPath);
   let lineCount = 0;
   const count = (chunk) => { log.write(chunk); for (const byte of chunk) if (byte === 10) lineCount++; };
-  const r = await watch({ file: command, shell: true, cwd, env: cleanEnv(), timeoutMs, onOut: count, onErr: count, signal });
+  const r = await watch({ file: command, shell: true, cwd, env: { ...cleanEnv(), ...env }, timeoutMs, onOut: count, onErr: count, signal });
   await new Promise((done) => log.end(done));
   return { exitCode: r.ended === 'exit' ? r.exitCode : null, ended: r.ended, seconds: r.seconds, outputLines: lineCount, log: logPath };
 }
@@ -150,12 +161,13 @@ export async function runJob(options) {
   const {
     adapter, brief, cwd = process.cwd(), allow: allowInput = null, checks = [], readOnly = false, baseline = true, withFooter = true,
     keptLimit = 50 * 1024 * 1024, timeoutMs = 60 * 60_000, silenceMs = adapter.plainText ? 0 : 10 * 60_000, checkTimeoutMs = 15 * 60_000, lingerMs,
-    model, effort, session = null, earlier = null, reviews = null, out, signal, log = () => {},
+    model, effort, session = null, earlier = null, reviews = null, oldCode = false, copyLimitMs, out, signal, log = () => {},
   } = options;
 
   if (process.env[MARKER]) throw new UsageError('This is already inside a delegated job. A delegated agent may not delegate again.');
   if (!brief?.trim()) throw new UsageError('The task is empty. Give it as text, or as a file with --brief.');
   if (readOnly && (allowInput?.length || checks.length)) throw new UsageError('--read-only allows no change, so --allow and --check do not apply.');
+  if (oldCode && (readOnly || !baseline || !checks.length)) throw new UsageError('--tests-on-old-code needs at least one --check and its result from before the job, so it does not go with --read-only, --review or --no-baseline.');
   checkKnown(adapter, { readOnly, model, effort });
   if (checks.some((c) => !c.trim())) throw new UsageError('A --check is empty, so it would prove nothing.');
   const repo = await openRepo(cwd);
@@ -163,7 +175,7 @@ export async function runJob(options) {
   checkOutside(out, repo.top);
   for (const other of [reviews, earlier?.folder]) if (other && out && isInside(out, other)) throw new UsageError('--out must not be inside the folder of the job that is reviewed or continued.');
   if (earlier && isInside(earlier.folder, repo.top)) throw new UsageError(`${earlier.folder} is inside the repo, and a note has to be written there. Move that folder out of the repo first.`);
-  const { isMine, unlock } = lock(repo.top, timeoutMs + 2 * checks.length * checkTimeoutMs + 10 * 60_000);
+  const { isMine, unlock } = lock(repo.top, timeoutMs + (oldCode ? 5 : 2) * checks.length * checkTimeoutMs + 10 * 60_000);
   let runDir;
   let keep = false;
   try {
@@ -174,7 +186,7 @@ export async function runJob(options) {
   } finally {
     unlock();
     if (runDir && !keep) rmSync(join(runDir, 'objects'), { recursive: true, force: true });
-    for (const name of ['start', 'before', 'after', 'final']) if (runDir) rmSync(join(runDir, `index-${name}`), { force: true });
+    for (const name of ['tree', 'before', 'after', 'final']) if (runDir) rmSync(join(runDir, `index-${name}`), { force: true });
   }
 
   async function job() {
@@ -189,7 +201,7 @@ export async function runJob(options) {
     const result = {
       schema: SCHEMA, verdict: null, problems, startedAt: new Date().toISOString(), seconds: 0,
       agent: { id: adapter.id, name: adapter.name, model: model ?? null, effort: effort ?? null, session: null, pid: null, exitCode: null, ended: null, seconds: 0, usage: null },
-      scope: allow, readOnly, folder: cwd, continues: session, continuesRun: earlier?.folder ?? null, reviews, notes: [], files: [], changedNow: null, outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
+      scope: allow, readOnly, folder: cwd, continues: session, continuesRun: earlier?.folder ?? null, reviews, notes: [], files: [], changedNow: null, oldCode: null, outOfScope: [], notInspected: [], newIgnored: [], changedByChecks: [], lookAtFirst: [], checks: checks.map((command) => ({ command, state: 'not run after the job', before: null, after: null })), runDir, paths,
       // What a correction or a review needs. It is written after the agent ended, so the agent could not change it.
       task: {
         text: earlier?.text ? `${earlier.text}\n\nMessage ${earlier.jobs + 1} to the same agent:\n\n${brief.trimEnd()}` : brief.trimEnd(),
@@ -208,8 +220,9 @@ export async function runJob(options) {
       task.checks = readOnly ? earlier?.checks ?? [] : result.checks.map(({ command, before }) => ({ command, before }));
       result.seconds = Math.round((Date.now() - startedAt) / 100) / 10;
       result.verdict = ORDER.find((code) => problems.some((p) => p.code === code)) ?? (readOnly ? 'answered' : 'checks_passed');
+      const shown = Object.keys(AFTER_OLD_CODE).find((outcome) => result.oldCode?.checks.some((c) => c.outcome === outcome));
       const greenBefore = result.checks.length && result.checks.every((c) => c.before?.exitCode === 0);
-      result.meaning = result.verdict === 'checks_passed' ? `${allow ? PROVES : PROVES_NO_SCOPE}${greenBefore ? `\n${GREEN_BEFORE}` : ''}` : null;
+      result.meaning = result.verdict === 'checks_passed' ? `${allow ? PROVES : PROVES_NO_SCOPE}${greenBefore ? `\n${shown ? AFTER_OLD_CODE[shown] : GREEN_BEFORE}` : ''}` : null;
       if (task.start && !(result.agent.session && adapter.canContinue && sizeOf(join(runDir, 'objects')) <= keptLimit)) task.start = null;
       writeFileSync(`${paths.result}.tmp`, `${JSON.stringify(result, null, 2)}\n`);
       renameSync(`${paths.result}.tmp`, paths.result); // the file exists only when it is complete
@@ -354,6 +367,14 @@ export async function runJob(options) {
       if (signal?.aborted) { problem('stopped', 'The job was interrupted while the checks ran.'); return finish(); }
       check.state = describe(check.before, check.after);
       if (check.after.exitCode !== 0) problem('checks_failed', `"${check.command}" ${check.after.ended === 'timed_out' ? 'ran out of time' : `ended with exit code ${check.after.exitCode}`}.`);
+    }
+
+    if (oldCode && !problems.length) {
+      const reason = earlier && !task.joined ? 'this correction is judged alone' : result.checks.some((c) => c.before?.exitCode !== 0) ? 'not every check passed before the job, and a check that failed before and passes now already shows more' : null;
+      result.oldCode = reason ? { tried: false, reason, testFiles: [], copied: [], left: null, checks: [] } : await testsOnOldCode({
+        repo, runDir, place: relative(realPath(repo.top), realPath(cwd)), old: task.start, after, commands: checks, ignored: await ignoredFiles(repo), isTest, isSetting: (path) => SETTINGS_OF_CHECKS.test(path), signal, log, limitMs: copyLimitMs,
+        run: (command, name, folder) => runCheck(command, { cwd: folder, logPath: join(runDir, `check-${name}.log`), timeoutMs: checkTimeoutMs, signal, env: { GIT_CEILING_DIRECTORIES: runDir } }),
+      });
     }
 
     // The checks ran the agent's code, so look once more.

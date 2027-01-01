@@ -102,36 +102,49 @@ export async function takeSnapshot(repo, runDir, name) {
   return (await git(repo.top, [...PLAIN_INDEX, 'write-tree'], { env })).trim();
 }
 
+// What differs between two trees, in the form that `withEntries` takes.
+export async function changedEntries(repo, runDir, from, to) {
+  const parts = splitZ(await git(repo.top, ['diff', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '-z', from, to], { env: objectEnv(repo, runDir) }));
+  const entries = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [, mode, , object, change] = parts[i].split(' ');
+    entries.push({ mode, object, change, path: parts[i + 1] });
+  }
+  return entries;
+}
+
+// The tree in which these files are as the entries say. Only our own copy of the index is used.
+export async function withEntries(repo, runDir, tree, entries) {
+  if (!entries.length) return tree;
+  const env = { ...objectEnv(repo, runDir), GIT_INDEX_FILE: join(runDir, 'index-tree') };
+  await git(repo.top, [...PLAIN_INDEX, 'read-tree', tree], { env });
+  await git(repo.top, [...PLAIN_INDEX, 'update-index', '-z', '--index-info'], { env, input: entries.map(({ mode, object, path }) => `${mode} ${object}\t${path}\0`).join('') });
+  const made = (await git(repo.top, [...PLAIN_INDEX, 'write-tree'], { env })).trim();
+  // A file that became a folder can push out another entry.
+  const known = new Set(entries.map((e) => e.path));
+  if ((await changedEntries(repo, runDir, tree, made)).some((e) => !known.has(e.path))) throw new Error('a file and a folder have the same name');
+  return made;
+}
+
+// Writes the files of a tree into a folder outside the repo, over what is there. No filter program is started, so nothing is downloaded (Git LFS).
+export async function checkOut(repo, runDir, tree, folder) {
+  const env = { ...objectEnv(repo, runDir), GIT_INDEX_FILE: join(runDir, 'index-tree') };
+  const names = splitZ(await git(repo.top, ['config', '--name-only', '-z', '--get-regexp', '^filter\\..*\\.(smudge|process|required)$'], { allowFail: true }));
+  const filters = [...new Set(names.map((name) => name.slice(0, name.lastIndexOf('.'))))].flatMap((name) => ['-c', `${name}.smudge=`, '-c', `${name}.process=`, '-c', `${name}.required=false`]);
+  await git(repo.top, [...PLAIN_INDEX, 'read-tree', tree], { env });
+  await git(repo.top, [...PLAIN_INDEX, ...filters, '-c', 'core.longpaths=true', 'checkout-index', '-a', '-f', `--prefix=${folder.replaceAll('\\', '/')}/`], { env });
+}
+
 // A correction is compared with the files from before the first job of its task, or the changes of that job would go unseen.
 // What only the user changed since then is put into that start, so that it is not taken for the agent's work.
 // `earlier` is the state after the last job: the trees `start` and `end`, and the `files` the agent had changed by then.
 export async function startOfTask(repo, runDir, earlier, before) {
-  const env = { ...objectEnv(repo, runDir), GIT_INDEX_FILE: join(runDir, 'index-start') };
   const own = new Set(earlier.files);
-  const entries = [];
-  const others = [];
-  const mixed = [];
-  if (earlier.end) {
-    const parts = splitZ(await git(repo.top, ['diff', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '-z', earlier.end, before], { env }));
-    for (let i = 0; i + 1 < parts.length; i += 2) {
-      const [, mode, , object] = parts[i].split(' ');
-      const path = parts[i + 1];
-      if (own.has(path)) { mixed.push(path); continue; }
-      others.push(path);
-      entries.push(`${mode} ${object}\t${path}\0`);
-    }
-  }
-  let { start } = earlier;
-  if (entries.length) {
-    await git(repo.top, [...PLAIN_INDEX, 'read-tree', start], { env });
-    await git(repo.top, [...PLAIN_INDEX, 'update-index', '-z', '--index-info'], { env, input: entries.join('') });
-    start = (await git(repo.top, [...PLAIN_INDEX, 'write-tree'], { env })).trim();
-    // A file that became a folder can push out an entry that the agent had changed.
-    const moved = splitZ(await git(repo.top, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', earlier.start, start], { env }));
-    if (moved.some((path) => !others.includes(path))) throw new Error('a file of the agent and a folder of somebody else have the same name');
-  }
-  await git(repo.top, ['diff', '--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', start, before], { env }); // fails when a file of the start cannot be read
-  return { start, mixed, others };
+  const between = earlier.end ? await changedEntries(repo, runDir, earlier.end, before) : [];
+  const others = between.filter((e) => !own.has(e.path));
+  const start = await withEntries(repo, runDir, earlier.start, others);
+  await git(repo.top, ['diff', '--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', start, before], { env: objectEnv(repo, runDir) }); // fails when a file of the start cannot be read
+  return { start, mixed: between.filter((e) => own.has(e.path)).map((e) => e.path), others: others.map((e) => e.path) };
 }
 
 // Turns what a user types into a Git pathspec from the repo root. Git does the matching.
