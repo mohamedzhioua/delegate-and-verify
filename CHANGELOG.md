@@ -2,9 +2,9 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
-## 0.6.0 - 2027-01-02
+## 0.6.0 - 2027-01-01
 
-Every change here was asked for by somebody on Reddit. Thank you: Starks1293, SWE-MLE, Feeling_Swimmer3270, Tough_Collar_3473, ThenFishing_No, International_Hawk30, caffeinity_tech, Legitimate_Lime5272 and jborska.
+Almost everything new here was asked for by somebody on Reddit. Thank you: Starks1293, SWE-MLE, Feeling_Swimmer3270, Tough_Collar_3473, ThenFishing_No, International_Hawk30, caffeinity_tech, Legitimate_Lime5272 and jborska.
 
 ### Added
 
