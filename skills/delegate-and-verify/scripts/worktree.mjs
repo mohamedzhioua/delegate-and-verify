@@ -3,7 +3,7 @@
 // Uncommitted and new files are in it. Files that Git ignores are not, except installed packages and what the user names.
 import { copyFileSync, constants, existsSync, lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { copyPackages, isInside, packagesOf } from './copy.mjs';
 import { UsageError, checkOut, git, ignoredFiles, takeSnapshot, unwatchedFiles } from './snapshot.mjs';
 
@@ -33,13 +33,15 @@ export async function makeWorktree({ repo, runDir, bring = [], signal, log, limi
     if (!path || path.split('/').includes('..') || !existsSync(join(top, path))) throw new UsageError(`--bring "${bring[i]}" is no file or folder in the repo. Write it from the root of the repo.`);
     if (lstatSync(join(top, path)).isSymbolicLink()) throw new UsageError(`--bring "${bring[i]}" is a link, and a link could lead the agent out of the copy.`);
   }
-  const folder = join(runDir, 'worktree', basename(top)); // the same name: Docker Compose and others name things after the folder
+  let folder = join(runDir, 'worktree', basename(top)); // the same name: Docker Compose and others name things after the folder
   try {
     log(`Making a copy of the project for this job: ${folder}`);
     const tree = await takeSnapshot(repo, runDir, 'start');
     const [format, branch, commit] = await Promise.all([ask(top, ['rev-parse', '--show-object-format']), ask(top, ['symbolic-ref', '--quiet', '--short', 'HEAD']), ask(top, ['rev-parse', '--verify', '--quiet', 'HEAD'])]);
     mkdirSync(folder, { recursive: true });
     await git(folder, ['init', '-q', '--template=', ...(format === 'sha256' ? ['--object-format=sha256'] : []), '-b', branch || 'main']);
+    // The temporary folder can have two names (RUNNER~1 and runneradmin, /var and /private/var). Packages that hold a path get the one that Git uses from now on.
+    folder = resolve((await git(folder, ['rev-parse', '--path-format=absolute', '--show-toplevel'])).trim());
     for (const name of ['objects/info', 'info']) mkdirSync(join(folder, '.git', name), { recursive: true });
     writeFileSync(join(folder, '.git/objects/info/alternates'), `${repo.objects}\n`);
     for (const name of ['shallow', 'info/exclude', 'info/attributes']) if (existsSync(join(repo.commonDir, name))) copyFileSync(join(repo.commonDir, name), join(folder, '.git', name));

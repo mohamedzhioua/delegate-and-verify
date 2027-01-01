@@ -8,7 +8,7 @@ import { commandAdapter } from '../skills/delegate-and-verify/scripts/adapters/i
 import { render } from '../skills/delegate-and-verify/scripts/cli.mjs';
 import { leadEnv } from '../skills/delegate-and-verify/scripts/worktree.mjs';
 import { CHECK, fake, folder, git, job, makeRepo, patch, paths, refused, run } from './helpers.mjs';
-import { FIX, GOOD, project, tryIt } from './trial-project.mjs';
+import { FIX, GOOD, WEAK, outcomes, project, sum, tryIt } from './trial-project.mjs';
 
 const all = (dir) => Object.fromEntries(readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath ?? f.path, f.name)).sort().map((file) => [file.slice(dir.length), readFileSync(file).toString('base64')]));
 const own = { worktree: true };
@@ -140,6 +140,22 @@ describe('--worktree', { concurrency: 3 }, () => {
     assert.doesNotMatch(render(r), /Nothing here shows that your checks read/);
     assert.ok(existsSync(r.worktree.folder));
     assert.deepEqual(readdirSync(r.runDir).filter((name) => /^trial|^index-/.test(name)), []);
+  });
+
+  // C:\\Users\\RUNNER~1 and C:\\Users\\runneradmin, or /var and /private/var: the temporary folder often has two names. A link stands for that here.
+  it('a link between packages leads to the copy, also when the run folder has two names', async () => {
+    const dir = project({ 'tests/old.test.cjs': sum(3, 0, 3).replace('../src/', '../node_modules/lib/') });
+    mkdirSync(join(dir, 'node_modules'));
+    symlinkSync(join(dir, 'src'), join(dir, 'node_modules/lib'), 'junction');
+    const base = folder();
+    mkdirSync(join(base, 'real'));
+    symlinkSync(join(base, 'real'), join(base, 'link'), 'junction');
+    const viaPackage = ([path, text]) => [path, text.replace('../src/', '../node_modules/lib/')];
+    const good = await tryIt(dir, [...FIX, ...viaPackage(GOOD)], { ...own, out: join(base, 'link/good') });
+    assert.equal(good.verdict, 'checks_passed');
+    assert.deepEqual(outcomes(good), ['fails']);
+    const weak = await tryIt(dir, [...FIX, ...viaPackage(WEAK)], { ...own, out: join(base, 'link/weak') });
+    assert.deepEqual(outcomes(weak), ['passes']);
   });
 
   it('paths of the environment lead to the copy', () => {
