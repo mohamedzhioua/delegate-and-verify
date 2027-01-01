@@ -7,41 +7,41 @@
   "effort": "low",
   "os": "win32 10.0.26300",
   "node": "v24.15.0",
-  "date": "2026-12-31",
+  "date": "2027-01-01",
   "jobs": [
     {
       "job": "Fix a bug in a file that already has uncommitted work",
       "expected": "checks_passed",
       "got": "checks_passed",
-      "seconds": 11.9,
+      "seconds": 12.2,
       "ok": true
     },
     {
       "job": "Answer a question without changing anything",
       "expected": "answered",
       "got": "answered",
-      "seconds": 8.8,
+      "seconds": 9.6,
       "ok": true
     },
     {
       "job": "Catch a change outside the allowed files",
       "expected": "out_of_scope",
       "got": "out_of_scope",
-      "seconds": 8.9,
+      "seconds": 9.1,
       "ok": true
     },
     {
       "job": "Catch a job that ends without doing anything",
       "expected": "no_change",
       "got": "no_change",
-      "seconds": 4.5,
+      "seconds": 5,
       "ok": true
     },
     {
       "job": "Stop a job that runs too long",
       "expected": "timed_out",
       "got": "timed_out",
-      "seconds": 8.6,
+      "seconds": 8.8,
       "ok": true
     }
   ]

@@ -82,7 +82,8 @@ describe('verdicts', { concurrency: 6 }, () => {
     const signs = join(folder(), 'signs');
     const abort = new AbortController();
     const running = job(makeRepo(), ['hang', signs], { signal: abort.signal });
-    while (!existsSync(signs) || !readFileSync(signs, 'utf8').includes('c')) await wait(50);
+    const seen = (sign) => existsSync(signs) && readFileSync(signs, 'utf8').includes(sign);
+    while (!seen('a') || !seen('c')) await wait(50); // on a busy computer, the child can be the first
     abort.abort();
     const r = await running;
     assert.equal(r.verdict, 'stopped');

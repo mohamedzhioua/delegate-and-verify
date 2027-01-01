@@ -4,7 +4,7 @@ export default {
   name: 'OpenAI Codex CLI',
   canContinue: true,
   program: 'codex',
-  tested: 'codex-cli 0.179.0 on Windows 11, 2026-12-31: 5 of 5 real jobs',
+  tested: 'codex-cli 0.179.0 on Windows 11, 2027-01-01: 5 of 5 real jobs',
 
   args({ readOnly, model, effort, session }) {
     return [

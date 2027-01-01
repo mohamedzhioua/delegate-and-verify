@@ -82,7 +82,13 @@ In Claude Code:
 
 > Have Codex fix the slug bug. It may only touch `src/` and `test/`. Show me the proof.
 
-In Codex, name the skill, because Codex 0.179 shows its model only the names of skills and not what they are for. Also say that the other agent may see your code. Without that, Codex can refuse to start it:
+In Codex, put this line in the `AGENTS.md` of your project. Codex 0.179 shows its model only the names of skills and not what they are for:
+
+```text
+To hand work to another coding agent, or to get its opinion, use the delegate-and-verify skill. It is not for your own subagents.
+```
+
+With it, the skill started or stayed out correctly in 14 of 14 [test requests](evals/prompts.csv), and in 9 of 14 without it (one run each, `gpt-6-luna` at low effort). Or name the skill yourself. Also say that the other agent may see your code, or Codex can refuse to start it:
 
 > $delegate-and-verify Have Claude fix the slug bug. You may share the files of this repo with Claude.
 
@@ -107,8 +113,8 @@ Exit code 2 means that the command had a mistake, or that the tool cannot handle
 
 **`checks_passed` does not mean the change is correct.** It means what the table says. Read the patch: the last line of the output, `Saved in <folder>`, names the folder with `patch.diff`.
 
-- **Your unfinished work is safe to have.** The saved patch holds only what this job changed.
-- **"Failed before, passes now"** is the strongest line. Each check runs before the job too. If all of them passed before, the output says that on their own they do not show that the change works. Then look in the patch for a test that fails without it.
+- **Your unfinished work is safe to have.** The saved patch holds only what the agent changed for this task, corrections included.
+- **"Failed before, passes now"** is the strongest line. Each check runs before the first job of a task too. If all of them passed before, the output says that on their own they do not show that the change works. Then look in the patch for a test that fails without it.
 - **The strongest proof:** write the failing test yourself, then delegate the fix and leave the tests out of `--allow`. If the agent changes the test, the job ends as `out_of_scope`.
 - **"Look at these first"** appears when the agent changed test files or check settings, because a green check means less when the test was edited. It says if a test is new, changed or deleted.
 - **"Changed while the checks ran"** appears when your checks wrote files. They are not in the patch and do not change the verdict.
@@ -215,7 +221,7 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
 | `run ... --allow "src/**" --allow "test/**"` | The files, folders or patterns the agent may change |
 | `run ... --check "npm test" --check "npm run lint"` | Commands that must exit 0 after the job |
 | `run ... --read-only "Why does the login test fail?"` | A question. Any changed file is a problem |
-| `run --continue <run folder> "<correction>"` | Go on in the session of an earlier job, with Codex or Claude Code. It gets its own verdict and its own patch |
+| `run --continue <run folder> "<correction>"` | Go on in the session of an earlier job, with Codex or Claude Code. The new verdict and the patch cover the whole task, from before the first job. The files, checks, model and effort are taken over unless you give them again |
 | `run --review <run folder> --to claude` | [A second opinion](#a-second-opinion) on an earlier job, from the agent you name |
 | `run ... --timeout 30m` | Stop the agent after this time (default 60m) |
 | `run --to <name> ...` | The same with an agent that we have not run. [The names](#which-agent-can-do-the-work) |
@@ -247,6 +253,8 @@ It starts Git, the agent you name, your checks through your shell and, on Window
 - **Claude Code** gets file tools only, no shell, and does not load your user, project or local settings. Settings managed by an organisation still apply.
 - **The agents that we have not run** start with options from their makers' documentation, so that they edit without asking. Some can also run commands, and not all have a sandbox. The tool prints the command and its risk first.
 - **Any other agent** (`--to command`) runs with the options that you give it, and with its own sandbox or none. The tool does not see what it does outside the repo.
+
+After a job with Codex or Claude Code, the run folder also holds a compressed copy of your files that were not committed (up to 50 MB, and again for each correction), so that a correction can be compared with the state before the first job. The run folder is in the temporary folder of your computer, or where `--out` says. The tool does not delete it.
 
 The tool itself never commits, and `run` keeps its own files outside your repo. The agent and your checks write to it. So does `prove`, which puts its report in the folder you are in, and Git LFS may write to `.git/lfs`.
 

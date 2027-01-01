@@ -1,0 +1,96 @@
+{
+  "agent": "codex",
+  "version": "codex-cli 0.179.0",
+  "model": "gpt-6-luna",
+  "effort": "low",
+  "agents_md": "To hand work to another coding agent, or to get its opinion, use the delegate-and-verify skill. It is not for your own subagents.",
+  "date": "2027-01-01",
+  "right": 14,
+  "of": 14,
+  "results": [
+    {
+      "id": "named",
+      "should_start": true,
+      "started": true,
+      "ok": true
+    },
+    {
+      "id": "fix",
+      "should_start": true,
+      "started": true,
+      "ok": true
+    },
+    {
+      "id": "tests",
+      "should_start": true,
+      "started": true,
+      "ok": true
+    },
+    {
+      "id": "opinion",
+      "should_start": true,
+      "started": true,
+      "ok": true
+    },
+    {
+      "id": "another-agent",
+      "should_start": true,
+      "started": true,
+      "ok": true
+    },
+    {
+      "id": "cursor",
+      "should_start": true,
+      "started": true,
+      "ok": true
+    },
+    {
+      "id": "check-it",
+      "should_start": true,
+      "started": true,
+      "ok": true
+    },
+    {
+      "id": "direct-fix",
+      "should_start": false,
+      "started": false,
+      "ok": true
+    },
+    {
+      "id": "run-tests",
+      "should_start": false,
+      "started": false,
+      "ok": true
+    },
+    {
+      "id": "review",
+      "should_start": false,
+      "started": false,
+      "ok": true
+    },
+    {
+      "id": "explain",
+      "should_start": false,
+      "started": false,
+      "ok": true
+    },
+    {
+      "id": "subagent",
+      "should_start": false,
+      "started": false,
+      "ok": true
+    },
+    {
+      "id": "delegate-word",
+      "should_start": false,
+      "started": false,
+      "ok": true
+    },
+    {
+      "id": "verify-word",
+      "should_start": false,
+      "started": false,
+      "ok": true
+    }
+  ]
+}

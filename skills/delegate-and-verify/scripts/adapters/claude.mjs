@@ -5,7 +5,7 @@ export default {
   name: 'Claude Code',
   canContinue: true,
   program: 'claude',
-  tested: 'Claude Code 2.1.358 on Windows 11, 2026-12-31: 5 of 5 real jobs',
+  tested: 'Claude Code 2.1.358 on Windows 11, 2027-01-01: 5 of 5 real jobs',
 
   args({ readOnly, model, effort, session }) {
     return [

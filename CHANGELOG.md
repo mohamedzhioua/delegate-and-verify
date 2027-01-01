@@ -2,6 +2,25 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## 0.5.0 - 2027-01-01
+
+### Fixed
+
+- **Wrong verdicts after `--continue`.** A correction was judged alone, without the job that it corrects. So a file that the first job changed outside `--allow` was not in the next verdict, which could be `checks_passed`. Putting that file back counted as a new change outside `--allow`. A check that the first job broke and the correction repaired was called "failed before, passes now". Now the verdict, the patch, the checks and "Look at these first" cover the whole task, from before the first job. If you used `--continue` with an earlier version, look at the patch of the first job too.
+- `--review` of a job made with `--continue` shows the reviewer every message and the whole patch, not only the last ones.
+- In a repo with `core.splitIndex`, the tool left `sharedindex` files in `.git`.
+- A damaged program on Windows ended the tool with an error and no result. Now the verdict is `not_started`.
+
+### Changed
+
+- `--continue` takes over `--allow`, `--check`, `--model` and `--effort`, unless you give them again. A job can be continued once: after that, continue the newer one.
+- Files that changed between two jobs are listed. They are not in the patch and not judged.
+- When the files from before the first job are not saved, the correction is judged alone and says so. If an earlier job changed files outside `--allow`, the best verdict is then `unverified`.
+- The run folder of a job with Codex or Claude Code keeps a copy of the files that were not committed, up to 50 MB.
+- `result.json` has `task`, `notes`, `changedNow` and `continuesRun`, and no `taskSha256`. `--review` takes the task from there, and refuses jobs made before 0.5.
+- The README has a line for `AGENTS.md` that makes the skill start in Codex: 14 of 14 test requests right, 9 of 14 without it. `evals/run.mjs` can test it.
+- The skill says how to undo a job without touching the work of the user, when to wait, and what to do when the repo itself is the problem.
+
 ## 0.4.0 - 2026-12-31
 
 ### Added
