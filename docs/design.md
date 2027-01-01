@@ -121,7 +121,7 @@ the verdict nor the exit code. Most of it came from users on Reddit.
   setting can hold the repair. The note speaks of names only. A script that the check starts does not count here, because `node src/cli.js --selftest` starts
   the product itself.
 - Which files a check starts is read from the words of the check and from the scripts in `package.json`, before and after the job. Brackets, `cd`, options
-  before the file and scripts of other packages leave a doubt, so nothing is said there. What a script loads is not followed.
+  before the file and scripts of other packages leave a doubt, so nothing is said there. What a script loads is not followed, and a `package.json` over 1 MB or more than 200 scripts are not read to the end.
 - A check with exit code 0 whose summary names failed tests gets a note, unless it was so before the job. The exit code decides the verdict: a number read
   from text can be wrong.
 - The number of tests is read from the summary lines of the usual runners. Skipped tests do not count. An unknown output gives no number.

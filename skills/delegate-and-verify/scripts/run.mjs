@@ -63,7 +63,7 @@ const TEST_PATHS = [
 ];
 const isTest = (path) => TEST_PATHS.some((pattern) => pattern.test(path));
 // They set up a test runner or a linter, or hold the commands of checks.
-const SETTINGS_OF_CHECKS = /(^|\/)(package\.json|composer\.json|deno\.jsonc?|Makefile|justfile|Rakefile|Taskfile\.ya?ml|noxfile\.py|pyproject\.toml|tox\.ini|setup\.cfg|Cargo\.toml|\.?pytest\.(ini|toml)|phpunit\.xml(\.dist)?|\.mocharc(\.[^/]+)?|\.rspec|(cypress|vite)\.config\.[^/]+|karma\.conf\.[^/]+|bunfig\.toml|\.?mypy\.ini|\.?ruff\.toml|biome\.jsonc?|\.?(jest|vitest|playwright|eslint|babel|tsconfig)(rc)?(\.[^/]+)?)$|^\.github\//i;
+const SETTINGS_OF_CHECKS = /(^|\/)(package\.json|composer\.json|deno\.jsonc?|Makefile|justfile|Rakefile|Taskfile\.ya?ml|noxfile\.py|pyproject\.toml|tox\.ini|setup\.cfg|Cargo\.toml|\.?pytest\.(ini|toml)|phpunit\.xml(\.dist)?|\.mocharc(\.[^/]+)?|\.rspec|(cypress|vite)\.config\.[^/]+|karma\.conf\.[^/]+|bunfig\.toml|\.?mypy\.ini|\.?ruff\.toml|biome\.jsonc?|\.?(jest|vitest|playwright|eslint|babel|tsconfig)(rc|ignore|config)?(\.[^/]+)?)$|^\.github\//i;
 const NAMES_A_TOOL = /(^|\/)[^/]*(jest|vitest|playwright|eslint|babel|tsconfig)[^/]*$/i; // also code, such as src/babel-helper.js
 // What also decides which tests run, or with which packages. Too ordinary for the report, but after such a change the old code cannot be tried fairly.
 const PROJECT_FILES = /(^|\/)((package|pnpm)-lock\.(json|yaml)|npm-shrinkwrap\.json|pnpm-workspace\.yaml|[^/]+\.lockb?|(nx|turbo|project)\.jsonc?|setup\.py|requirements[^/]*\.txt|Pipfile|go\.(mod|sum|work)|Gemfile|mix\.exs|phpunit[^/]*|pom\.xml|CMakeLists\.txt|(BUILD|WORKSPACE|MODULE)(\.bazel)?|Package\.swift|project\.pbxproj|[^/]*\.(gradle|gradle\.kts|csproj|fsproj|vbproj|sln|slnx|props|targets|cmake))$/i;

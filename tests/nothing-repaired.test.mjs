@@ -94,7 +94,7 @@ describe('the rules', () => {
   it('only tests or settings: every file counts, texts aside', () => {
     const green = [{ command: 'a', state: 'failed before, passes now' }, { command: 'b', state: 'passed before, passes now' }];
     const files = (...paths) => paths.map((path) => ({ path, change: 'modified' }));
-    for (const paths of [['test/a.test.js'], ['package.json', 'package-lock.json'], ['test/a.test.js', 'README.md', '.gitignore'], ['.gitignore'], ['go.mod'], ['pytest.ini'], ['tsconfig.app.json'], ['.eslintrc.json']]) assert.match(onlyTestsOrSettings(files(...paths), green), /^ONLY TESTS OR SETTINGS CHANGED: "a" failed before the job and passes now/, paths[0]);
+    for (const paths of [['test/a.test.js'], ['package.json', 'package-lock.json'], ['test/a.test.js', 'README.md', '.gitignore'], ['.gitignore'], ['go.mod'], ['pytest.ini'], ['tsconfig.app.json'], ['.eslintrc.json'], ['.eslintignore'], ['jestconfig.json']]) assert.match(onlyTestsOrSettings(files(...paths), green), /^ONLY TESTS OR SETTINGS CHANGED: "a" failed before the job and passes now/, paths[0]);
     for (const paths of [['test/a.test.js', 'src/a.js'], ['README.md'], ['scripts/check.sh'], [], ['src/app/app.config.ts', 'src/app/app.component.spec.ts'], ['auth.config.ts'], ['.appsrc'], ['locales/blocks.json'], ['src/babel-helper.js', 'test/a.test.js'], ['cmd/test.go']]) assert.equal(onlyTestsOrSettings(files(...paths), green), null, paths[0]);
     assert.equal(onlyTestsOrSettings(files('test/a.test.js'), green.slice(1)), null);
     assert.match(onlyTestsOrSettings(files('test/a.test.js'), [green[0], { ...green[0], command: 'c' }]), /"a" and "c" failed before the job and pass now/);
