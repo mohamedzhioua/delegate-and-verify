@@ -6,6 +6,7 @@ import { delimiter, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { commandAdapter } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
 import { render } from '../skills/delegate-and-verify/scripts/cli.mjs';
+import { copyPackages } from '../skills/delegate-and-verify/scripts/copy.mjs';
 import { leadEnv, refuseLeadBack } from '../skills/delegate-and-verify/scripts/worktree.mjs';
 import { CHECK, fake, folder, git, job, makeRepo, patch, paths, refused, run } from './helpers.mjs';
 import { FIX, GOOD, WEAK, outcomes, project, put, sum, tryIt } from './trial-project.mjs';
@@ -155,6 +156,7 @@ describe('--worktree', { concurrency: 3 }, () => {
     assert.equal(two.result.verdict, 'checks_passed', two.stdout + two.stderr);
     assert.deepEqual([paths(two.result), two.result.folder, two.result.worktree.top], [['src/add.cjs', 'src/more.txt'], one.result.folder, one.result.worktree.top]);
     assert.match(two.stdout, /git -C ".*" apply ".*patch\.diff"/);
+    assert.ok(two.stdout.includes(`When you need neither, delete ${one.result.runDir}\n`), two.stdout); // the run folder that holds the copy, and never one above it
     const review = await run(dir, ['--review', two.runDir, '--to', 'claude'], claude(false));
     assert.equal(review.result.verdict, 'answered', review.stdout + review.stderr);
     assert.equal(review.result.folder, one.result.folder);
@@ -202,6 +204,17 @@ describe('--worktree', { concurrency: 3 }, () => {
     for (const check of ['.venv\\Scripts\\pytest', 'cd x && ".venv/Scripts/pytest.exe" -q', 'uv run pytest', 'uv run -q pytest -x']) assert.ok(stops(check), check);
     for (const check of ['pytest', 'ruff check && pytest -q']) assert.ok(stops(check, active) && !stops(check), check);
     for (const check of ['python -m pytest', '.venv\\Scripts\\python -m pytest', 'uv run python -m pytest', 'npm test -- pytest', 'pytest-watch', 'C:\\tools\\pytest.exe -q']) assert.ok(!stops(check, active), check);
+  });
+
+  it('writes the path of the copy once, and only in the place of this project', async () => {
+    const top = join(folder(), 'app');
+    const other = join(folder(), 'x'); // a second name of the same project
+    const to = join(folder(), 'run', 'app');
+    const text = (one) => [`#!${one}/.venv/bin/python`, `"${one.replaceAll('\\', '\\\\')}"`, one.replaceAll('\\', '/'), one].join('\n');
+    const others = [`${top}-2`, `${top}.v2`, `/opt${top}/y`, `${top}s`].join('\n');
+    put(top, { '.venv/bin/tool': [text(top), text(other), others].join('\n') });
+    await copyPackages({ top, names: [top, other] }, to, ['.venv'], { limitMs: 60_000 });
+    assert.equal(readFileSync(join(to, '.venv/bin/tool'), 'utf8'), [text(to), text(to), others].join('\n'));
   });
 
   it('paths of the environment lead to the copy', () => {

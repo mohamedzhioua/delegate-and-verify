@@ -50,8 +50,8 @@ node "<skill>/scripts/cli.mjs" run --to codex --brief <task file> --allow "src/b
 - `--test-the-tests`: when the agent writes or changes tests. It runs the checks up to 14 more times in a copy, so leave it out when one run takes
   minutes, or when the checks change something outside the repo, such as a shared database.
 - `--test-report <file>`: when the checks write a JUnit XML report, or can with an option (`pytest --junitxml=junit.xml`). Lost tests are then named.
-- `--worktree`: when the user wants to go on working in the repo, or you start a second job in it. The job runs in a copy, so nothing is in the repo
-  until you take the change over with the `git apply` command that the report prints: after your review, and only if the user wants it. The report names
+- `--worktree`: when the user wants to go on working in the repo, or you start a second job in it. The job runs in a copy, so the change is not in the repo
+  until you take it over with the `git apply` command that the report prints: after your review, and only if the user wants it. The report names
   ignored files that are not in the copy: ask the user before you add one with `--bring`, because it may hold secrets. Write no full path of the repo
   into the task, or the agent may work there.
 - A question about the code: `--read-only`, without `--allow` and `--check`. Time limit: `--timeout 30m` (default 60m). More: `--help`.
@@ -80,7 +80,7 @@ says that another user owns the folder.
 |---|---|
 | `checks_passed` | Go to step 4. It does not mean the change is correct. Read every line in capitals first. |
 | `unverified` | Nothing shows that it works. Do what the line below the verdict says, or run a check yourself, then step 4. |
-| `incomplete` | Files that had to change are as they were: ask for the rest in a correction (step 5). Or a pattern fits no file: check first if you wrote it right, and give the right one in the correction. |
+| `incomplete` | Files that had to change are as they were: ask for the rest in a correction (step 5). Or a pattern fits no file: check first if you wrote it right, and give the whole corrected `--must-change` list in the correction. |
 | `checks_failed` | Read the last lines of the check in the output, or its log in the run folder, then step 5. |
 | `out_of_scope` | Files outside `--allow` changed, so the checks did not run. Look at each one. Not needed: a correction puts it back. Needed: ask the user, then give the longer `--allow` list in the correction. |
 | `git_state_changed` | It staged, committed, switched branch, or changed Git settings or hooks. Tell the user. |
@@ -109,6 +109,8 @@ What the lines in capitals mean:
 - `EVERY CHECK STILL PASSES` without a part: your checks did not notice that part. Read it. If it changes what the code does, ask for a test of it. If it
   is a comment, a text, a rename or a cleanup, leave it.
 - `TESTS LOST` or `FEWER TESTS`: find the lost ones. A renamed test is listed as gone and as new.
+- `TESTS NOT SEEN`: look in the patch if a test file was deleted, and in the check log if the tests of that module ran. If you cannot explain it, treat the
+  tests as lost.
 - When a new test fails on the old code, read its last lines. If it stops at an import or a missing name, it shows only that the code is new.
 
 If the user wants a second opinion on the job: `node "<skill>/scripts/cli.mjs" run --review <run folder> --to <agent>`, started like

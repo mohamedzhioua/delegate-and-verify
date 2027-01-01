@@ -47,10 +47,16 @@ function footer({ readOnly, allow, mustChange, checks, earlier }) {
   return `\n\n---\nRules for this job:\n${rules.map((r) => `- ${r}`).join('\n')}\n`;
 }
 
-const TEST_FILE = { added: 'new test: make sure it fails without the change', deleted: 'test deleted' };
+const TEST_DATA = /(^|\/)(testdata|__fixtures__|__mocks__)\/|\.(snap|golden|approved\.[^/]+)$/i; // what a test expects. A plain `fixtures` or `golden` can be a folder of the product
+const WHY_TEST = {
+  test: { added: 'new test: make sure it fails without the change', deleted: 'test deleted', other: 'existing test changed' },
+  data: { added: 'new data for tests', deleted: 'data for tests deleted', other: 'data for tests changed' },
+};
+const whyTest = ({ path, change }) => WHY_TEST[TEST_DATA.test(path) ? 'data' : 'test'][change] ?? null;
+const changedTest = (path) => WHY_TEST[TEST_DATA.test(path) ? 'data' : 'test'].other;
 const TEST_PATHS = [
   /(^|\/)(tests?|__tests__|specs?|__snapshots__|e2e|cypress)\/|\.(test|spec|e2e|cy)\.[^/]+$|(^|\/)(test_[^/]+|tests|conftest)\.py$|_(test|spec)\.[^/.]+$/i,
-  /(^|\/)(testdata|fixtures|__fixtures__|__mocks__|golden)\/|\.(snap|golden|approved\.[^/]+)$/i, // what a test expects
+  TEST_DATA,
   /(^|\/)[^/]*Tests?\/|Tests?\.(cs|fs|vb|java|kt|scala|swift|php)$|Spec\.(kt|scala)$/, // MyApp.Tests/, UserTests.cs, UserTest.java
 ];
 const isTest = (path) => TEST_PATHS.some((pattern) => pattern.test(path));
@@ -61,7 +67,7 @@ const isSetting = (path) => SETTINGS_OF_CHECKS.test(path) || PROJECT_FILES.test(
 const GIT_RULES = /(^|\/)\.(gitignore|gitattributes)$/;
 const LOOK_AT_FIRST = [
   [GIT_RULES, 'Git rules changed: files may be hidden from this report'],
-  [{ test: isTest }, ({ change }) => TEST_FILE[change] ?? 'existing test changed: a green check may mean less'],
+  [{ test: isTest }, (file) => whyTest(file) ?? `${changedTest(file.path)}: a green check may mean less`],
   [SETTINGS_OF_CHECKS, 'check settings may have changed'],
 ];
 
@@ -226,7 +232,7 @@ export async function runJob(options) {
     repo = await openRepo(cwd);
   }
   const baseEnv = () => (copy ? leadEnv(cleanEnv(), copy) : cleanEnv());
-  const { isMine, unlock } = lock(repo.top, timeoutMs + (testTests ? 2 + MOST_RUNS : 2) * checks.length * checkTimeoutMs + (testTests ? copyLimitMs : 0) + 10 * 60_000);
+  const { isMine, unlock } = noProgram ? { isMine: () => true, unlock() {} } : lock(repo.top, timeoutMs + (testTests ? 2 + MOST_RUNS : 2) * checks.length * checkTimeoutMs + (testTests ? copyLimitMs : 0) + 10 * 60_000);
   let keep = false;
   try {
     runDir ??= makeRunDir(out);
@@ -264,6 +270,7 @@ export async function runJob(options) {
     const reportPaths = testReports.map((path) => resolve(cwd, copy && isAbsolute(path) && isInside(path, copy.top) ? join(copy.folder, relative(realPath(copy.top), realPath(path))) : path));
     for (const path of reportPaths) if (isInside(path, repo.top) && !await isIgnored(repo, path)) log(`Git does not ignore ${path}. If the agent runs the tests itself, that report counts as a changed file`);
     let reportBefore = null;
+    let sameChecks = true;
     const list = join(runDir, 'tests-before.json');
     // One round of all checks, and the tests by name when a report was asked for. After a timeout, a report may be cut off or old.
     const round = async (when, each) => {
@@ -310,7 +317,8 @@ export async function runJob(options) {
         if (!earlier.end) result.notes.push('It is not known what the job before this one changed. So changes made between the jobs cannot be told apart: they are in the patch and judged, and some may not be from the agent.');
         for (const check of result.checks) check.before = earlier.checks.find((c) => c.command === check.command)?.before ?? null;
         // With other checks, other tests run. Then a test that is missing in the report is not lost.
-        if (JSON.stringify(earlier.checks.map((c) => c.command)) === JSON.stringify(checks)) reportBefore = readList(earlier.folder);
+        sameChecks = JSON.stringify(earlier.checks.map((c) => c.command)) === JSON.stringify(checks);
+        if (sameChecks) reportBefore = readList(earlier.folder);
       } catch (error) {
         log(`The files from before the first job could not be read: ${error.message}`);
       }
@@ -412,8 +420,8 @@ export async function runJob(options) {
       const edited = result.files.filter((f) => f.change === 'modified' && isTest(f.path) && !GIT_RULES.test(f.path)).map((f) => f.path).slice(0, 40);
       for (const [path, { gone, added }] of await goneLines(repo, runDir, from, after, edited)) {
         const entry = result.lookAtFirst.find((f) => f.path === path);
-        if (gone.length) Object.assign(entry, { why: `existing test changed, ${gone.length} old line(s) are gone: a green check may mean less`, gone });
-        else entry.why = `existing test changed, ${added} line(s) added, no old line removed`;
+        if (gone.length) Object.assign(entry, { why: `${changedTest(path)}, ${gone.length} old line(s) are gone: a green check may mean less`, gone });
+        else entry.why = `${changedTest(path)}, ${added} line(s) added, no old line removed`;
       }
       if (mustChange) {
         const done = new Set(task.joined ? changed : union(earlier?.files, changed));
@@ -445,12 +453,14 @@ export async function runJob(options) {
     if (signal?.aborted) { problem('stopped', 'The job was interrupted while the checks ran.'); return finish(); }
     if (reportPaths.length) {
       const t = { paths: testReports, ...judgeReports(reportBefore, reportAfter) };
+      if (!sameChecks) t.reason = 'the job before this one had other checks';
       result.testReport = t;
       if (t.skipped.length || t.gone.length) result.notes.unshift(`TESTS LOST: by the report, ${t.skipped.length + t.gone.length} test(s) that passed before the job do not run now (${t.skipped.length} skipped, ${t.gone.length} gone). Their names are below.`);
+      if (t.notSeen.length) result.notes.unshift(`TESTS NOT SEEN: ${t.notSeen.length} test(s) that passed before the job are in no report now, because their report file was not written again. That is fine when the tests of an unchanged module did not run again. Otherwise they are lost.`);
       if (t.failed.length && result.checks.every((c) => c.after.exitCode === 0)) result.notes.push(`By the report ${t.failed.length} test(s) FAILED, but every check ends with exit code 0.`);
     }
     for (const check of result.checks) {
-      const fewer = result.testReport && !result.testReport.reason ? null : fewerTests(check);
+      const fewer = result.testReport && !result.testReport.reason && !result.testReport.notSeen.length ? null : fewerTests(check);
       if (fewer) result.notes.push(fewer);
       if (check.after.exitCode !== 0) problem('checks_failed', `"${check.command}" ${check.after.ended === 'timed_out' ? 'ran out of time' : `ended with exit code ${check.after.exitCode}`}.`);
     }

@@ -65,11 +65,11 @@ const splitZ = (text) => text.split('\0').filter(Boolean);
 function namesOf(top, cwd) {
   const real = (path) => { try { return realpathSync.native(path); } catch { return ''; } };
   const itself = real(top);
-  const names = [resolve(top)];
+  const names = [resolve(top), ...(itself ? [itself] : [])];
   for (const start of [cwd, process.env.PWD, top.replace(/^\/private(?=\/)/, '')]) {
     let dir = resolve(start ?? top);
     while (real(dir) !== itself && dirname(dir) !== dir) dir = dirname(dir);
-    if (real(dir) === itself) names.push(dir);
+    if (itself && real(dir) === itself) names.push(dir);
   }
   return [...new Set(names)].sort((a, b) => b.length - a.length); // one can be the end of another
 }
@@ -244,7 +244,8 @@ export async function filesThatFit(repo, runDir, tree, pattern) {
 export async function mustButMayNot(repo, mustChange, allow) {
   const fit = async (patterns) => splitZ(await git(repo.top, ['ls-files', '-c', '-o', '--exclude-standard', '-z', '--', ...patterns.flatMap((p) => pathspecs(p))]));
   const [must, may] = await Promise.all([fit(mustChange), fit(allow)]); // in one call, `ls-files` forgets files when a pattern is left out of another one
-  return must.filter((path) => !may.includes(path));
+  const allowed = new Set(may);
+  return must.filter((path) => !allowed.has(path));
 }
 
 export const isIgnored = async (repo, path) => Boolean(await git(repo.top, ['check-ignore', '--', path], { allowFail: true }));

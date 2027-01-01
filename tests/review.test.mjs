@@ -111,11 +111,11 @@ describe('look at these first', () => {
     for (const name of ['.gitignore', 'testdata/out.golden']) writeFileSync(join(dir, 'tests', name), 'old\n');
     git(dir, 'add', '-A');
     git(dir, 'commit', '-qm', 'tests');
-    const r = await job(dir, ['write', 'tests/.gitignore', '*.js\n', 'tests/testdata/out.golden', 'new\n', 'src/__mocks__/a.js', '1']);
+    const r = await job(dir, ['write', 'tests/.gitignore', '*.js\n', 'tests/testdata/out.golden', 'new\n', 'src/__mocks__/a.js', '1', 'app/fixtures/page.tsx', '1']);
     assert.deepEqual(Object.fromEntries(r.lookAtFirst.map((f) => [f.path, f.why])), {
       'tests/.gitignore': 'Git rules changed: files may be hidden from this report',
-      'tests/testdata/out.golden': 'existing test changed, 1 old line(s) are gone: a green check may mean less',
-      'src/__mocks__/a.js': 'new test: make sure it fails without the change',
+      'tests/testdata/out.golden': 'data for tests changed, 1 old line(s) are gone: a green check may mean less',
+      'src/__mocks__/a.js': 'new data for tests',
     });
   });
 

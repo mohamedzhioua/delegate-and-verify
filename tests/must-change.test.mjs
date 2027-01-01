@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { commandAdapter } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
 import { render } from '../skills/delegate-and-verify/scripts/cli.mjs';
 import { CHECK, fake, folder, git, job, makeRepo, refused, run } from './helpers.mjs';
 
@@ -116,6 +117,20 @@ describe('--test-report', { concurrency: 4 }, () => {
     await refused(job(dir, ['nothing'], { ...reported, baseline: false }), /--test-report compares/);
   });
 
+  it('a test class that was deleted leaves its old report file behind, and that is said loudly', async () => {
+    const dir = makeRepo();
+    for (const name of ['cart', 'user']) { mkdirSync(join(dir, 'tests'), { recursive: true }); writeFileSync(join(dir, `tests/${name}.txt`), ''); }
+    writeFileSync(join(dir, '.gitignore'), 'reports/\n');
+    writeFileSync(join(dir, 'run.cjs'), "const fs = require('fs'); fs.mkdirSync('reports', { recursive: true }); const all = fs.readdirSync('tests'); for (const f of all) fs.writeFileSync('reports/' + f + '.xml', `<testsuite name=\"${f}\"><testcase name=\"adds\" classname=\"${f}\" time=\"${process.hrtime.bigint()}\"/></testsuite>`); console.log(`# pass ${all.length}`);\n");
+    commit(dir);
+    const script = join(folder(), 'agent.cjs');
+    writeFileSync(script, "require('fs').rmSync('tests/cart.txt'); require('fs').writeFileSync('src/a.txt', '1');");
+    const r = await job(dir, [], { adapter: commandAdapter([process.execPath, script]), checks: ['node run.cjs'], testReports: ['reports'] });
+    assert.deepEqual([r.verdict, r.testReport.gone, r.testReport.notSeen], ['checks_passed', [], ['cart.txt > adds']], render(r));
+    assert.match(render(r), /Note: TESTS NOT SEEN: 1 test\(s\) that passed before the job are in no report now.*\n {2}Note: FEWER TESTS: /);
+    assert.match(render(r), /Passed before, NOT SEEN now \(their report file was not written again\):\n {4}cart\.txt > adds\n/);
+  });
+
   it('a correction compares with the tests from before the first job', async () => {
     const dir = suite('a b discount');
     const list = (text) => claude(`fs.writeFileSync('tests/list.txt', '${text}');`);
@@ -126,6 +141,8 @@ describe('--test-report', { concurrency: 4 }, () => {
     assert.match(two.stderr, /--test-report reports\/junit\.xml/);
     const three = await run(dir, ['--continue', two.runDir, 'Put the test back.'], list('a b discount c'));
     assert.deepEqual([three.result.testReport.skipped, three.result.testReport.added], [[], ['cart > c']], three.stdout);
+    const four = await run(dir, ['--continue', three.runDir, '--check', 'node run.cjs x', 'And now?'], claude("fs.writeFileSync('src/y.txt', 'x');"));
+    assert.match(four.stdout, /Tests by name: NOT COMPARED, the job before this one had other checks/);
   });
 
   it('with --test-the-tests, each new test says how it ends on the old code: a failure, an error, or passed', async () => {

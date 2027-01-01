@@ -42,14 +42,15 @@ export function refuseLeadBack(programs, checks, env, names) {
 export async function makeWorktree({ repo, runDir, bring = [], checks = [], signal, log, limitMs }) {
   const { top } = repo;
   await refuseWhatIsLost(repo);
-  const wanted = bring.map((text) => (isAbsolute(text) ? relative(top, text) : text).replaceAll('\\', '/').replace(/^(\.\/)+|\/+$/g, ''));
+  const fromTop = (path) => relative(repo.names.find((name) => isInside(name, path)) ?? top, path);
+  const wanted = bring.map((text) => (isAbsolute(text) ? fromTop(text) : text).replaceAll('\\', '/').replace(/^(\.\/)+|\/+$/g, ''));
   for (const [i, path] of wanted.entries()) {
     const parts = path.split('/');
     if (/^(\.git|git~\d+)$/i.test(parts[0])) throw new UsageError('--bring does not take .git: the copy has a Git repo of its own, without your remotes, hooks and sign-ins.');
     if (!path || parts.includes('..') || parts.includes('.') || !existsSync(join(top, path))) throw new UsageError(`--bring "${bring[i]}" is no file or folder in the repo. Write each one from the root of the repo, such as --bring .env.`);
     if (parts.some((_, n) => lstatSync(join(top, ...parts.slice(0, n + 1))).isSymbolicLink())) throw new UsageError(`--bring "${bring[i]}" is a link, and a link could lead the agent out of the copy.`);
   }
-  let folder = join(runDir, 'worktree', basename(top)); // the same name: Docker Compose and others name things after the folder
+  let folder = join(runDir, 'worktree', basename(top) || 'repo'); // the same name: Docker Compose and others name things after the folder
   try {
     log(`Making a copy of the project for this job: ${folder}`);
     const tree = await takeSnapshot(repo, runDir, 'start');
@@ -86,7 +87,7 @@ export async function makeWorktree({ repo, runDir, bring = [], checks = [], sign
     }
     const there = [...folders, ...wanted];
     const missing = (await ignoredFiles(repo)).filter((path) => !there.some((one) => path === one || path.startsWith(`${one}/`)));
-    return { folder, top, names: repo.names, brought: wanted, missing, unwatched: await unwatchedFiles(repo), repos: await reposInside(repo, runDir, tree), outside };
+    return { folder, run: runDir, top, names: repo.names, brought: wanted, missing, unwatched: await unwatchedFiles(repo), repos: await reposInside(repo, runDir, tree), outside };
   } catch (error) {
     for (const name of ['worktree', 'objects', 'index-start', 'index-tree']) rmSync(join(runDir, name), { recursive: true, force: true }); // --out is free again
     throw error instanceof UsageError ? error : new UsageError(`The copy for --worktree could not be made: ${error.message}`);

@@ -12,14 +12,19 @@ const PACKAGES = /(^|\/)(node_modules|\.venv|venv|vendor)\/$/; // installed pack
 // On Windows those programs are .exe files. They stay as they are and lead to the real project: `copyPackages` names them.
 const LEADS_TO_PROJECT = /\.pth$|(^|[\\/])__editable__[^\\/]*\.py$|(^|[\\/])\.?venv[\\/](bin|Scripts)[\\/][^\\/]+$/;
 
+const FORMS = [(path) => path, (path) => path.replaceAll('\\', '\\\\'), (path) => path.replaceAll('\\', '/')];
 // Each name of the repo becomes the path of the copy, in each way that such a file may write it. True for a program, which still leads to the repo.
 async function leadToCopy(file, names, copy) {
   const bytes = await readFile(file);
   const letters = (buffer) => buffer.toString('latin1').toLowerCase();
   if (bytes.includes(0)) return names.some((name) => letters(bytes).includes(letters(Buffer.from(name))));
   const old = bytes.toString('utf8');
-  let text = old;
-  for (const name of names) for (const write of [(path) => path, (path) => path.replaceAll('\\', '\\\\'), (path) => path.replaceAll('\\', '/')]) text = text.replace(new RegExp(`${write(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), () => write(copy)); // not `proj-2` for `proj`
+  // All at once, or a path that was just written would be found again. Not `proj-2` or `proj.v2` for `proj`, and not `/opt/app` for `/app`.
+  const ways = new Map(FORMS.flatMap((write) => names.map((name) => [write(name), write(copy)])));
+  const found = [...ways.keys()].sort((a, b) => b.length - a.length).map((way) => way.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const any = process.platform === 'win32' ? 'gi' : 'g';
+  const small = new Map([...ways].map(([way, to]) => [way.toLowerCase(), to]));
+  const text = old.replace(new RegExp(`(?<![\\w.-])(?:${found})(?![\\w.-])`, any), (way) => ways.get(way) ?? small.get(way.toLowerCase()));
   if (text !== old) await writeFile(file, text);
   return false;
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { adapters, commandAdapter } from './adapters/index.mjs';
 import { READ_ON } from './adapters/documented.mjs';
@@ -191,7 +191,7 @@ function renderTestReport(t) {
   const list = (title, names) => { if (names.length) out.push(`  ${title}:`, ...names.slice(0, 20).map((name) => `    ${name.slice(0, 200)}`), ...(names.length > 20 ? [`    and ${names.length - 20} more, all in result.json`] : [])); };
   list('Passed before, SKIPPED now', t.skipped);
   list('Passed before, GONE now (a renamed test is here and under "New")', t.gone);
-  if (t.notSeen?.length) list('Passed before, NOT SEEN now, because their report file was not written again (did their module run?)', t.notSeen);
+  if (t.notSeen?.length) list('Passed before, NOT SEEN now (their report file was not written again)', t.notSeen);
   list('New', t.added);
   list('FAILED now', t.failed);
   if (t.notWritten.length) out.push(`  Written before the job and NOT WRITTEN now: ${some(t.notWritten, 5)}`);
@@ -204,7 +204,7 @@ export function render(r) {
   for (const p of r.problems) out.push(`  - ${p.message}`);
   for (const note of r.notes) out.push(`  Note: ${note}`);
   if (r.worktree) {
-    out.push('', `The job ran in a copy: ${r.worktree.folder}`, '  The agent and the checks were started there. This tool wrote nothing into your folder.');
+    out.push('', ...(r.verdict === 'not_started' ? [`The copy for this job: ${r.worktree.folder}`] : [`The job ran in a copy: ${r.worktree.folder}`, '  The agent and the checks were started there. This tool wrote nothing into your folder.']));
     if (r.worktree.brought.length) out.push(`  Brought into the copy: ${some(r.worktree.brought, 10)}`);
     if (r.worktree.missing.length) out.push(`  Not in the copy, because Git ignores them (--bring <path> copies one): ${some(r.worktree.missing, 10)}`);
     if (r.worktree.repos?.length) out.push(`  Empty in the copy, because each is a Git repo of its own: ${some(r.worktree.repos, 10)}`);
@@ -251,7 +251,7 @@ export function render(r) {
     if (!r.files.length) out.push('');
     else if (!['checks_passed', 'unverified'].includes(r.verdict)) out.push('', 'The change is only in the copy, and it is not ready to take over. Correct it, or read patch.diff.');
     else out.push('', 'The change is only in the copy. To take it over into your folder:', `  git -C ${inShell(r.worktree.top)} apply ${inShell(r.paths.patch)}`, r.doesNotFit ? `  IT DOES NOT FIT your folder as it is now: ${r.doesNotFit}` : '  It fits your folder as it is now.');
-    out.push(`  The copy stays for --continue and --review. When you need neither, delete ${dirname(dirname(r.worktree.folder))}`);
+    out.push(`  The copy stays for --continue and --review. When you need neither, delete ${r.worktree.run}`);
   }
   out.push('', `Saved in ${r.runDir}`);
   return plain(out.join('\n'));

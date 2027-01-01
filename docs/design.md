@@ -120,7 +120,8 @@ the verdict nor the exit code. Most of it came from users on Reddit.
 - The number of tests is read from the summary lines of the usual runners. Skipped tests do not count. An unknown output gives no number.
 - `--test-report` reads JUnit XML. A test is found again by its class and name. Node calls every class "test", so there the names of its suites are used.
 - Only files whose size or time changed during that round of checks are read: an old report would say that nothing was lost. A file that is cut off is not read.
-- Tests from a file that was not written again are listed apart and not as lost: a build tool skips modules in which nothing changed.
+- Tests from a file that was not written again are listed apart as not seen: a build tool skips modules in which nothing changed, but the file of a deleted
+  test class stays behind too. The tool cannot tell the two apart, so it says so.
 - The tool sets no option or variable to get a report. It would change what your check does, and a second runner in the same check would overwrite the file.
 - It is a warning and not a verdict. Removing a test can be the task, and not every runner keeps its names the same.
 
@@ -132,7 +133,7 @@ taken from `--allow`, which names files that may change.
 
 ## A copy for the whole job
 
-`--worktree` makes the copy before anything else, and then the job runs in it as if it were the repo.
+`--worktree` makes the copy before the first check, and then the job runs in it as if it were the repo.
 
 - It is no `git worktree`, which writes into `.git` of the user. It is a new Git repo in the run folder that reads the objects of the user's repo
   (`objects/info/alternates`) and writes its own. Branches, tags and remote branches are copied as names. There is no remote, so nothing can be pushed.
@@ -146,7 +147,7 @@ taken from `--allow`, which names files that may change.
 - Refused: submodules, and files with a Git filter such as LFS. In the copy they would be different files.
 - Refused too: on Windows, a check that starts a program of a virtual environment, such as `.venv\Scripts\pytest.exe`. It holds the path of the user's folder
   and would test the files there, so it could be green for the wrong reason. `python -m pytest` stays in the copy.
-- The tool never applies the change itself. It prints the command and tries `git apply --check`.
+- The tool never applies the change itself. When no check fails, it prints the command and tries `git apply --check`.
 - The copy stays, because `--continue` and `--review` need it. Git objects that the user's repo throws away later (`git gc` after a rewritten history) are
   then missing there too.
 
