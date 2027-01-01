@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { adapters, commandAdapter } from './adapters/index.mjs';
 import { READ_ON } from './adapters/documented.mjs';
@@ -35,7 +35,7 @@ ${notRunNames()}
                          or command (any other agent: put its command after --; {brief} is the task file, {task} the task itself)
   "<task>"               the task as text, or:
   --brief <file>         the task from a file (- reads it from stdin)
-  --allow <pattern>      a file, folder or pattern the agent may change, from the repo root; repeat for more
+  --allow <pattern>      a file, folder or pattern the agent may change, from the repo root; repeat for more. * ** and ? are special, [ ] are not
   --check <command>      a command that must exit 0 after the job; repeat for more
   --read-only            ask a question; any changed file is a problem (refused when we know no start that refuses edits)
   --continue <run folder>  go on in the session of an earlier job (Codex and Claude Code), for a correction; the verdict covers the whole task,
@@ -56,7 +56,7 @@ ${notRunNames()}
                          It copies the installed packages and can run every check 14 more times. What a check does outside its folder
                          (a database, an install) happens again too
   --worktree             do the whole job in a copy of the project in the run folder, with your uncommitted files and the installed packages.
-                         Your folder stays as it is, so you can go on working, or start a second job. The patch is taken over with git apply
+                         So you can go on working in your folder, or start a second job. You take the patch over with git apply
   --bring <path>         with --worktree: also copy this file or folder that Git ignores, such as .env; repeat for more
   --no-baseline          do not run the checks before the job
   --model, --effort      passed to the agent (refused when we know no option for it)
@@ -129,6 +129,7 @@ const plain = (text) => text.replaceAll('\t', '  ').replace(/[\x00-\x09\x0b-\x1f
 // Word for word from the log of a check that failed (without stack lines), or from Git. The mark in front shows that the tool did not write it.
 const quote = (lines, most, indent = '    ') => [...lines.slice(0, most).map((line) => `${indent}| ${line.length > 160 ? `${line.slice(0, 160)}...` : line}`), ...(lines.length > most ? [`${indent}  and ${lines.length - most} more`] : [])];
 const lastLinesOf = (run, most = 20, indent) => (run?.lastLines ? quote(run.lastLines.split('\n').slice(-most), most, indent) : []);
+const inShell = (path) => (process.platform === 'win32' || !/["$`\\]/.test(path) ? `"${path}"` : `'${path.replaceAll("'", "'\\''")}'`);
 const some = (names, most = 20) => `${names.slice(0, most).join(', ')}${names.length > most ? ` and ${names.length - most} more` : ''}`;
 
 const WHY_NOT = {
@@ -157,7 +158,7 @@ function renderTestTheTests({ testTheTests: t, task }) {
       ...lastLinesOf(c.run, 12, '      '), `      Log: ${c.run.log}`],
     passes: (c) => [`    ${c.command}: ${t.oldCode.outcome === 'passes' ? 'PASSES THERE TOO' : 'passes there too'}, and fails when the changed files are taken away. So no test that it runs from the copy fails without the change.`],
   });
-  if (t.oldCode.newTests.length) {
+  if (t.oldCode.newTests.length && t.oldCode.outcome !== 'not_tested') {
     out.push('    The new tests there, by the report:');
     for (const n of t.oldCode.newTests.slice(0, 20)) out.push(`      ${n.name.slice(0, 200)}: ${{ passed: 'PASSED there too', failed: `${n.word}${n.message ? `: ${n.message.slice(0, 200)}` : ''}` }[n.result] ?? n.result}`);
     if (t.oldCode.newTests.length > 20) out.push(`      and ${t.oldCode.newTests.length - 20} more, all in result.json`);
@@ -166,20 +167,20 @@ function renderTestTheTests({ testTheTests: t, task }) {
     fails: (c) => [
       `    ${c.command}: FAILS THERE (exit ${c.run.exitCode}), and passes with the tests from after the job. So this green check needed the tests to change. If the task did not ask for another behaviour, an old test was weakened.`,
       ...lastLinesOf(c.run, 12, '      '), `      Log: ${c.run.log}`],
-    passes: (c) => [`    ${c.command}: passes there too. So the tests were not changed to make it pass.`],
+    passes: (c) => [`    ${c.command}: passes there too. So it did not need the changes in these test files.`],
   });
   if (t.oldTests.failing.length) out.push(`    Failed there, by the report: ${some(t.oldTests.failing)}`);
   const { parts: p } = t;
   if (p.reason) out.push(`  Parts of the change, taken back one at a time: not tried, because ${p.reason}.`);
   else {
-    out.push(`  Parts of the change, taken back one at a time: ${p.tried} of ${p.total} tried${p.tried < p.total ? ' (at most 10, and no new one after 15 minutes)' : ''}`);
+    out.push(`  Parts of the change, taken back one at a time: ${p.tried} of ${p.total} tried${p.tried < p.total ? ' (at most 10, and no new one after 15 minutes)' : ''}${p.stopped ? `. It ended early: ${p.stopped}` : ''}`);
     if (p.noticed) out.push(`    Without ${p.noticed} of them a check fails. That shows that they are used, not that they are tested well: code that no longer compiles fails too.`);
     if (p.unnoticed.length) {
       out.push(`    Without ${p.unnoticed.length} of them EVERY CHECK STILL PASSES:`);
       for (const u of p.unnoticed) out.push(`      ${u.path}, ${u.place}`, ...quote(u.lines, 6, '        '));
-      out.push('    No check notices these parts. They may be untested, or the checks may not need them: a comment, a rename, a text, code that does the same as before.');
+      out.push('    No check notices these parts. They may be untested, or the checks may not need them: a comment, a rename, a text, code that does the same as before. Or a check reads the file from another place than the copy.');
     }
-    if (p.others.length) out.push(`    Not tried: ${some(p.others, 5)} (deleted, binary, or a text for people)`);
+    if (p.others.length) out.push(`    Not tried: ${some(p.others, 5)} (deleted, binary, only the mode changed, or a text for people)`);
   }
   return [...out, ...left];
 }
@@ -190,6 +191,7 @@ function renderTestReport(t) {
   const list = (title, names) => { if (names.length) out.push(`  ${title}:`, ...names.slice(0, 20).map((name) => `    ${name.slice(0, 200)}`), ...(names.length > 20 ? [`    and ${names.length - 20} more, all in result.json`] : [])); };
   list('Passed before, SKIPPED now', t.skipped);
   list('Passed before, GONE now (a renamed test is here and under "New")', t.gone);
+  if (t.notSeen?.length) list('Passed before, NOT SEEN now, because their report file was not written again (did their module run?)', t.notSeen);
   list('New', t.added);
   list('FAILED now', t.failed);
   if (t.notWritten.length) out.push(`  Written before the job and NOT WRITTEN now: ${some(t.notWritten, 5)}`);
@@ -202,9 +204,11 @@ export function render(r) {
   for (const p of r.problems) out.push(`  - ${p.message}`);
   for (const note of r.notes) out.push(`  Note: ${note}`);
   if (r.worktree) {
-    out.push('', `The job ran in a copy: ${r.worktree.folder}`, '  Your folder was not changed.');
+    out.push('', `The job ran in a copy: ${r.worktree.folder}`, '  The agent and the checks were started there. This tool wrote nothing into your folder.');
     if (r.worktree.brought.length) out.push(`  Brought into the copy: ${some(r.worktree.brought, 10)}`);
     if (r.worktree.missing.length) out.push(`  Not in the copy, because Git ignores them (--bring <path> copies one): ${some(r.worktree.missing, 10)}`);
+    if (r.worktree.repos?.length) out.push(`  Empty in the copy, because each is a Git repo of its own: ${some(r.worktree.repos, 10)}`);
+    if (r.worktree.outside?.length) out.push(`  Links that lead out of the copy, as they do in your folder (writing there changes the real files): ${some(r.worktree.outside, 5)}`);
     if (r.worktree.unwatched.length) out.push(`  In the copy as Git knows them, without your edits, because you told Git to stop watching them: ${some(r.worktree.unwatched, 10)}`);
   }
   if (r.verdict === 'answered') out.push('', readFileSync(r.paths.report, 'utf8').trim());
@@ -217,7 +221,7 @@ export function render(r) {
   if (r.checks.length) {
     out.push('', r.task.joined ? 'Checks ("before" is before the first job)' : 'Checks');
     for (const c of r.checks) {
-      const tests = Number.isInteger(c.after?.tests) ? `, ${c.after.tests} tests ran${Number.isInteger(c.before?.tests) ? `, ${c.before.tests} before` : ''}` : '';
+      const tests = Number.isInteger(c.after?.tests) ? `, ${c.after.tests} test${c.after.tests === 1 ? '' : 's'} ran${Number.isInteger(c.before?.tests) ? `, ${c.before.tests} before` : ''}` : '';
       out.push(`  ${c.command}: ${c.state}${c.after ? ` (exit ${c.after.exitCode ?? 'none'}, ${c.after.seconds} s, ${c.after.outputLines} lines of output${tests})` : ''}`, ...lastLinesOf(c.after));
       if (c.state === 'failed before, passes now' && c.before.lastLines) out.push('    Before the job it failed like this:', ...lastLinesOf(c.before, 8));
     }
@@ -238,14 +242,16 @@ export function render(r) {
   list('Changed between the jobs, it is not known by whom (not in the patch, not judged)', r.task.others);
   list('Changed while the checks of an earlier job ran (not in the patch)', r.task.byChecks.filter((path) => !r.changedByChecks.includes(path)));
   list('New files that Git ignores (not in the patch, not compared with --allow)', r.newIgnored);
-  list('Files that Git ignores, changed or deleted by the job (not in the patch, not compared with --allow)', r.changedIgnored);
+  list('Files that Git ignores, changed or deleted during the job (not in the patch, not compared with --allow)', r.changedIgnored);
   list('Changed while the checks ran (not in the patch)', r.changedByChecks);
   if (r.notInspected.length) out.push('', `Not inspected (submodules, nested repos, or files Git was told to stop watching): ${r.notInspected.join(', ')}`);
   if (r.lastLines) out.push('', 'Last lines from the agent', ...r.lastLines.split('\n').map((l) => `  ${l}`));
   if (r.meaning) out.push('', r.meaning);
-  if (r.worktree && r.files.length) {
-    out.push('', 'The change is only in the copy. To take it over into your folder:', `  git -C "${r.worktree.top}" apply "${r.paths.patch}"`, r.doesNotFit ? `  IT DOES NOT FIT your folder as it is now: ${r.doesNotFit}` : '  It fits your folder as it is now.');
-    out.push(`  The copy stays for --continue and --review, in ${/[\\/]delegate-and-verify(-\d+)?[\\/]/.test(r.worktree.folder) ? 'the temporary folder of this computer' : 'the folder of --out'}. Delete the run folder when you need neither.`);
+  if (r.worktree) {
+    if (!r.files.length) out.push('');
+    else if (!['checks_passed', 'unverified'].includes(r.verdict)) out.push('', 'The change is only in the copy, and it is not ready to take over. Correct it, or read patch.diff.');
+    else out.push('', 'The change is only in the copy. To take it over into your folder:', `  git -C ${inShell(r.worktree.top)} apply ${inShell(r.paths.patch)}`, r.doesNotFit ? `  IT DOES NOT FIT your folder as it is now: ${r.doesNotFit}` : '  It fits your folder as it is now.');
+    out.push(`  The copy stays for --continue and --review. When you need neither, delete ${dirname(dirname(r.worktree.folder))}`);
   }
   out.push('', `Saved in ${r.runDir}`);
   return plain(out.join('\n'));

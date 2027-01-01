@@ -88,7 +88,14 @@ export async function testTheTests({ repo, runDir, place, start, after, checks, 
       const end = Date.now() + partsMs;
       for (const [i, part] of parts.slice(0, MOST_PARTS).entries()) {
         if (signal?.aborted || Date.now() > end) break;
-        const tried = await copy.run(await takeBack(repo, runDir, after, part), `part-${i + 1}`, `without part ${i + 1} of ${Math.min(parts.length, MOST_PARTS)}`, { untilRed: true });
+        let tried;
+        try {
+          tried = await copy.run(await takeBack(repo, runDir, after, part), `part-${i + 1}`, `without part ${i + 1} of ${Math.min(parts.length, MOST_PARTS)}`, { untilRed: true });
+        } catch (error) {
+          if (!state.tried) throw error;
+          state.stopped = error.message; // what is known already stays
+          break;
+        }
         if (!tried) break;
         state.tried++;
         if (tried.checks.some((r) => r.exitCode !== 0)) state.noticed++;
@@ -100,7 +107,7 @@ export async function testTheTests({ repo, runDir, place, start, after, checks, 
   };
   try {
     for (const [name, ask] of Object.entries(questions)) {
-      try { result[name] = await ask(); } catch (error) { result[name] = { reason: signal?.aborted ? 'it was interrupted' : `the copy could not be made: ${error.message}`, outcome: 'not_tested', files: [], checks: [], newTests: [], failing: [], total: 0, tried: 0, noticed: 0, unnoticed: [], others: [] }; }
+      try { result[name] = await ask(); } catch (error) { result[name] = { reason: signal?.aborted ? 'it was interrupted' : `the copy did not work: ${error.message}`, outcome: 'not_tested', files: [], checks: [], newTests: [], failing: [], total: 0, tried: 0, noticed: 0, unnoticed: [], others: [] }; }
     }
   } finally {
     result.left = await copy.remove();

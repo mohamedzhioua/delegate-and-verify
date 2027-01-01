@@ -1,6 +1,6 @@
 // --worktree: the job runs in its own copy. What happens in the user's folder meanwhile is not the agent's work, and the other way round.
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -34,7 +34,7 @@ describe('--worktree', { concurrency: 3 }, () => {
     assert.deepEqual(paths(r), ['seen.txt', 'src/add.cjs']);
     assert.match(patch(r), /^\+true true true false$/m);
     assert.doesNotMatch(patch(r), /^[-+].*my unfinished/m);
-    assert.match(render(r), /The job ran in a copy: .*\n {2}Your folder was not changed\./);
+    assert.match(render(r), /The job ran in a copy: .*\n {2}The agent and the checks were started there\. This tool wrote nothing into your folder\./);
     assert.match(r.meaning, /your checks exit 0 in the copy \(not in your folder\)/);
 
     // The command that the report prints, from a folder inside the repo.
@@ -106,10 +106,44 @@ describe('--worktree', { concurrency: 3 }, () => {
     git(lfs, 'config', 'filter.big.smudge', 'git-big smudge');
     await refused(coded(lfs, ''), /does not handle files with a Git filter \(big, such as Git LFS\) yet, and a\.bin has one/);
     const dir = makeRepo();
-    for (const bring of ['../x', 'nothing', '']) await refused(coded(dir, '', { bring: [bring] }), /is no file or folder in the repo/);
+    for (const bring of ['.git', '.GIT/config', dir.replaceAll('\\', '/') + '/.git']) await refused(coded(dir, '', { bring: [bring] }), /--bring does not take \.git/);
+    for (const bring of ['../x', 'nothing', '', '.', './', dir, 'src/.']) await refused(coded(dir, '', { bring: [bring] }), /is no file or folder in the repo/);
     symlinkSync(folder(), join(dir, 'link'), 'junction');
     await refused(coded(dir, '', { bring: ['link'] }), /is a link/);
+    mkdirSync(join(dir, 'link/inner'));
+    await refused(coded(dir, '', { bring: ['link/inner'] }), /is a link/);
     await refused(job(dir, ['nothing'], { bring: ['x'] }), /it needs --worktree/);
+  });
+
+  it('names what is different in the copy: links that lead out, repos of their own, and ignored files that stay behind', async () => {
+    const dir = makeRepo();
+    writeFileSync(join(dir, '.gitignore'), 'marker\nnode_modules/\nconfig/local.json\n.env\n');
+    const lib = folder();
+    for (const name of ['node_modules', 'config']) mkdirSync(join(dir, name));
+    for (const name of ['config/local.json', '.env']) writeFileSync(join(dir, name), '1');
+    symlinkSync(lib, join(dir, 'node_modules/lib'), 'junction');
+    cpSync(makeRepo(), join(dir, 'other'), { recursive: true });
+    const r = await coded(dir, EDIT, { bring: ['config'], checks: [CHECK] });
+    assert.equal(r.verdict, 'checks_passed', render(r));
+    assert.deepEqual([r.worktree.missing, r.worktree.repos, r.worktree.outside.length], [['.env'], ['other'], 1]);
+    assert.match(render(r), /Empty in the copy, because each is a Git repo of its own: other\n {2}Links that lead out of the copy, .*: node_modules.lib -> /);
+    assert.deepEqual(paths(r), ['src/add.cjs']);
+  });
+
+  it('makes no copy when the agent is not there, leaves --out free after a mistake, and gives no git apply for a change that is not ready', async () => {
+    const dir = makeRepo();
+    const lines = [];
+    const none = await job(dir, [], { adapter: commandAdapter(['no-such-agent-at-all']), ...own, log: (line) => lines.push(line) });
+    assert.deepEqual([none.verdict, none.worktree, lines.filter((line) => /copy/.test(line))], ['not_started', null, []]);
+    const out = join(folder(), 'run');
+    await refused(coded(dir, '', { bring: ['nothing'], out }), /is no file/);
+    const red = await coded(dir, "fs.writeFileSync('src/x.txt', '1')", { out, checks: [CHECK] });
+    assert.equal(red.verdict, 'checks_failed');
+    assert.match(render(red), /The change is only in the copy, and it is not ready to take over\./);
+    assert.doesNotMatch(render(red), /git -C/);
+    const nothing = await coded(dir, '');
+    assert.equal(nothing.verdict, 'no_change');
+    assert.match(render(nothing), /The copy stays for --continue and --review\. When you need neither, delete .*run\n/);
   });
 
   it('a correction and a review go on in the copy, from the folder of the user', async () => {

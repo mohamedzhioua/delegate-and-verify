@@ -32,9 +32,22 @@ describe('--must-change', { concurrency: 4 }, () => {
     assert.equal(r.verdict, 'checks_passed', render(r));
     const none = await job(dir, update('pages/p1.html'), { mustChange: ['page/**'], checks: ['node -e 0'] });
     assert.equal(none.verdict, 'incomplete');
-    assert.match(render(none), /--must-change "page\/\*\*" fits no file, so nothing there was changed\./);
+    assert.match(render(none), /--must-change "page\/\*\*" fits no file that Git compares\./);
     const deleted = await job(makeRepo(), ['names'], { mustChange: ['src/old.txt', 'notes.md'], checks: ['node -e 0'] });
     assert.equal(deleted.verdict, 'checks_passed', render(deleted));
+  });
+
+  it('takes [ and ] as they are, in folders such as app/[lang]', async () => {
+    const files = ['app/[lang]/page.tsx', 'app/[lang]/shop/cart/page.tsx'];
+    const app = () => { const dir = makeRepo(); mkdirSync(join(dir, 'app/[lang]/shop/cart'), { recursive: true }); for (const file of [...files, 'app/l']) writeFileSync(join(dir, file), 'old\n'); commit(dir); return dir; };
+    for (const pattern of ['app/[lang]/**', 'app/[lang]', 'app/[lang]/']) {
+      const some = await job(app(), update(files[0]), { allow: [pattern], mustChange: [pattern], checks: ['node -e 0'] });
+      assert.deepEqual([some.verdict, some.mustChange.untouched, some.outOfScope], ['incomplete', [files[1]], []], pattern);
+    }
+    const all = await job(app(), update(...files), { allow: ['app/[lang]/**'], mustChange: files, checks: ['node -e 0'] });
+    assert.equal(all.verdict, 'checks_passed', render(all));
+    const outside = await job(app(), update('app/l'), { allow: ['app/[lang]'], checks: ['node -e 0'] });
+    assert.deepEqual(outside.outOfScope, ['app/l']);
   });
 
   it('stands between no_change and checks_failed, and next to out_of_scope', async () => {
@@ -48,6 +61,10 @@ describe('--must-change', { concurrency: 4 }, () => {
 
   it('is refused when the agent may not change the file, or for a question', async () => {
     await refused(job(site(), ['nothing'], { ...wanted, mustChange: ['src'] }), /--must-change fits 2 file\(s\) outside --allow: src\/add\.cjs, src\/old\.txt/);
+    // Git itself forgets files here when one pattern is taken from another.
+    await refused(job(site(), ['nothing'], { allow: ['src'], mustChange: ['pages/**'] }), /--must-change fits 10 file\(s\) outside --allow/);
+    await refused(job(site(), ['nothing'], { allow: ['src/**'], mustChange: ['pages/*.html'] }), /--must-change fits 10 file\(s\) outside --allow/);
+    await refused(job(site(), ['nothing'], { mustChange: ['marker'] }), /Git ignores marker, and --must-change can only see files that Git compares/);
     await refused(job(site(), ['nothing'], { readOnly: true, mustChange: ['src'] }), /--must-change does not apply/);
     await refused(job(site(), ['nothing'], { mustChange: ['../x'] }), /--must-change "\.\.\/x" must be a path inside the repo/);
   });

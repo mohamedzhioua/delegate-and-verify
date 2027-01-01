@@ -120,6 +120,7 @@ the verdict nor the exit code. Most of it came from users on Reddit.
 - The number of tests is read from the summary lines of the usual runners. Skipped tests do not count. An unknown output gives no number.
 - `--test-report` reads JUnit XML. A test is found again by its class and name. Node calls every class "test", so there the names of its suites are used.
 - Only files whose size or time changed during that round of checks are read: an old report would say that nothing was lost. A file that is cut off is not read.
+- Tests from a file that was not written again are listed apart and not as lost: a build tool skips modules in which nothing changed.
 - The tool sets no option or variable to get a report. It would change what your check does, and a second runner in the same check would overwrite the file.
 - It is a warning and not a verdict. Removing a test can be the task, and not every runner keeps its names the same.
 
@@ -137,7 +138,11 @@ taken from `--allow`, which names files that may change.
   (`objects/info/alternates`) and writes its own. Branches, tags and remote branches are copied as names. There is no remote, so nothing can be pushed.
 - Only the settings that decide what a file looks like are taken over, such as `core.autocrlf`. Others could start a program.
 - The files are a snapshot, so uncommitted and new files are there too. Staged files are there, but not staged.
-- Ignored files stay behind, and the report names them. Copying `.env` without being asked would leave secrets in the temporary folder.
+- Ignored files stay behind, and the report names them. Copying `.env` without being asked would leave secrets in the temporary folder. `--bring` refuses
+  `.git` and links.
+- It is not a wall. An agent that writes to the full path of the user's folder still reaches it, so the report says where the job was started, and not that
+  the folder is unchanged.
+- A repo inside the repo that is not a submodule, such as a `git worktree` of the user, is empty in the copy and named in the report.
 - Refused: submodules, and files with a Git filter such as LFS. In the copy they would be different files.
 - Refused too: on Windows, a check that starts a program of a virtual environment, such as `.venv\Scripts\pytest.exe`. It holds the path of the user's folder
   and would test the files there, so it could be green for the wrong reason. `python -m pytest` stays in the copy.
@@ -151,8 +156,8 @@ taken from `--allow`, which names files that may change.
 
 - Why: a [fresh reviewer](https://code.claude.com/docs/en/best-practices) has not seen the reasoning behind the change, and at
   [Meesho](https://openai.com/business/customer-stories/meesho-code-review-codex) a separate agent checks each finding and leaves out what no code supports.
-- The tool builds the task from `brief.md` and `patch.diff`: the old task without the rules that the tool added, the patch as
-  data, and four questions. The first one is to break the code: an input, what should come out, and what comes out. The rules are always the last part of `brief.md`, so the cut is at their last heading.
+- The tool builds the task from `result.json` and `patch.diff`: the old task without the rules that the tool added, the patch as
+  data, and four questions. The first one is to break the code: an input, what should come out, and what comes out.
 - The reviewer is not shown the report, the last lines of the writer, the verdict or the check results.
 - It is a job like any other, with its own run folder and verdict. `reviews` in its `result.json` names the first folder, where nothing is written.
 - The tool does not read or grade the findings, start a correction or run the checks. So `answered` exits 0, also with findings.

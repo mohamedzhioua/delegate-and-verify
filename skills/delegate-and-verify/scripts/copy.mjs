@@ -3,7 +3,7 @@ import { constants, mkdirSync, realpathSync, renameSync, rmSync } from 'node:fs'
 import { copyFile, mkdir, readFile, readdir, readlink, stat, statfs, symlink, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { checkOut, ignoredFiles } from './snapshot.mjs';
-import { readReports, seenReports } from './test-report.mjs';
+import { readReports, seenReports } from './junit.mjs';
 
 export const COPY_LIMIT_MS = 5 * 60_000;
 const KEEP_FREE = 1024 ** 3; // bytes on the drive of the copy
@@ -19,7 +19,7 @@ async function leadToCopy(file, top, copy) {
   if (bytes.includes(0)) return letters(bytes).includes(letters(Buffer.from(resolve(top))));
   const old = bytes.toString('utf8');
   let text = old;
-  for (const write of [(path) => path, (path) => path.replaceAll('\\', '\\\\'), (path) => path.replaceAll('\\', '/')]) text = text.replaceAll(write(resolve(top)), () => write(copy));
+  for (const write of [(path) => path, (path) => path.replaceAll('\\', '\\\\'), (path) => path.replaceAll('\\', '/')]) text = text.replace(new RegExp(`${write(resolve(top)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), () => write(copy)); // not `proj-2` for `proj`
   if (text !== old) await writeFile(file, text);
   return false;
 }
@@ -32,11 +32,13 @@ export function isInside(folder, path) {
 export const packagesOf = async (repo) => (await ignoredFiles(repo)).filter((path) => PACKAGES.test(path)).map((path) => path.slice(0, -1));
 
 // A real copy, never a link to the folder of the user: a check may write there, and somebody may delete the copy.
-// A link inside the repo, such as a workspace package, leads to the same place inside the copy.
+// A link inside the repo, such as a workspace package, leads to the same place inside the copy. One that leads out of the repo still does: without it
+// the checks would not run. `outside` names those, and `leadBack` the programs that still hold the path of the repo.
 export async function copyPackages(top, copy, folders, { signal, limitMs }) {
   const end = Date.now() + limitMs;
   const queue = [...folders];
   const leadBack = [];
+  const outside = [];
   const copyFolder = async (path) => {
     if (signal?.aborted) throw new Error('it was interrupted');
     if (Date.now() > end) throw new Error(`copying ${folders.join(', ')} took more than ${Math.round(limitMs / 1000)} s`);
@@ -52,7 +54,10 @@ export async function copyPackages(top, copy, folders, { signal, limitMs }) {
         const isFolder = await stat(from).then((s) => s.isDirectory(), () => null);
         if (isFolder === null) continue; // leads nowhere
         if (process.platform === 'win32' && !isFolder) await copyFile(from, to); // Windows may refuse links to files
-        else await symlink(isInside(top, target) ? join(copy, relative(top, target)) : target, to, 'junction');
+        else {
+          if (isFolder && !isInside(top, target)) outside.push(`${join(path, item.name)} -> ${target}`);
+          await symlink(isInside(top, target) ? join(copy, relative(top, target)) : target, to, 'junction');
+        }
       } else if (item.isFile()) {
         await copyFile(from, to, constants.COPYFILE_FICLONE);
         if (LEADS_TO_PROJECT.test(join(path, item.name)) && await leadToCopy(to, top, copy)) leadBack.push(join(path, item.name));
@@ -69,7 +74,7 @@ export async function copyPackages(top, copy, folders, { signal, limitMs }) {
     }
   }));
   if (failure) throw failure; // only now, when nobody writes to the copy any more
-  return leadBack;
+  return { leadBack, outside };
 }
 
 // On Windows a program can hold a folder for a moment after it has ended.

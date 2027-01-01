@@ -28,7 +28,7 @@ describe('the old tests on the new code', { concurrency: 3 }, () => {
     const r = await tryIt(project(), [...FIX, OLD, sum(3, 0, 3) + sum(1, 2, 3)]);
     assert.deepEqual(oldTests(r), ['passes'], render(r));
     assert.deepEqual(outcomes(r), ['fails'], render(r));
-    assert.match(render(r), /passes there too\. So the tests were not changed to make it pass\./);
+    assert.match(render(r), /passes there too\. So it did not need the changes in these test files\./);
     assert.match(render(r), /existing test changed, 1 line\(s\) added, no old line removed/);
     const dir = project({ 'tests/other.test.cjs': '' }); // Git keeps no empty folder
     const script = join(folder(), 'agent.cjs');
@@ -116,7 +116,7 @@ describe('the parts of the change', { concurrency: 3 }, () => {
     git(dir, 'commit', '-qam', 'links');
     const r = await tryIt(dir, [...FIX, ...GOOD]);
     assert.equal(r.verdict, 'checks_passed', render(r));
-    assert.match(render(r), /the copy could not be made: a check put a link in the place of packages.app.node_modules/);
+    assert.match(render(r), /the copy did not work: a check put a link in the place of packages.app.node_modules/);
     assert.equal(readFileSync(join(dir, 'packages/app/node_modules/dep/index.js'), 'utf8'), 'real');
     noCopy(r);
   });

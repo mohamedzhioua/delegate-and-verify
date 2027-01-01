@@ -105,6 +105,20 @@ describe('--review', { concurrency: 4 }, () => {
 });
 
 describe('look at these first', () => {
+  it('keeps the warning about Git rules in a test folder, and knows files that hold what a test expects', async () => {
+    const dir = makeRepo();
+    mkdirSync(join(dir, 'tests/testdata'), { recursive: true });
+    for (const name of ['.gitignore', 'testdata/out.golden']) writeFileSync(join(dir, 'tests', name), 'old\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'tests');
+    const r = await job(dir, ['write', 'tests/.gitignore', '*.js\n', 'tests/testdata/out.golden', 'new\n', 'src/__mocks__/a.js', '1']);
+    assert.deepEqual(Object.fromEntries(r.lookAtFirst.map((f) => [f.path, f.why])), {
+      'tests/.gitignore': 'Git rules changed: files may be hidden from this report',
+      'tests/testdata/out.golden': 'existing test changed, 1 old line(s) are gone: a green check may mean less',
+      'src/__mocks__/a.js': 'new test: make sure it fails without the change',
+    });
+  });
+
   it('says if a test file is new, changed or deleted, and shows the old lines that are gone', async () => {
     const dir = makeRepo();
     mkdirSync(join(dir, 'tests'));

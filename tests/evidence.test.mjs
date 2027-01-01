@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 import { render } from '../skills/delegate-and-verify/scripts/cli.mjs';
 import { countTests } from '../skills/delegate-and-verify/scripts/counts.mjs';
 import { commandAdapter } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
+import { sameIgnored } from '../skills/delegate-and-verify/scripts/snapshot.mjs';
 import { folder, git, job, makeRepo } from './helpers.mjs';
 
 describe('the last lines of a check that fails', { concurrency: 4 }, () => {
@@ -66,7 +67,7 @@ describe('the number of tests', { concurrency: 4 }, () => {
   });
 
   it('is unknown, and not a guess, when the output is', () => {
-    for (const output of ['', 'ok\n', 'ok  \texample.com/x\t0.1s\n', '12 files checked, 5 warnings\n', 'I have passed 5 exams in 3 years\n', 'Tests: all good\n']) assert.equal(countTests(output), null, output);
+    for (const output of ['', 'ok\n', 'ok  \texample.com/x\t0.1s\n', '12 files checked, 5 warnings\n', '12 files in 0.5s\n', 'I have passed 5 exams in 3 years\n', 'Tests: all good\n']) assert.equal(countTests(output), null, output);
   });
 
   it('is compared with the number from before the job', async () => {
@@ -100,8 +101,15 @@ describe('files that Git ignores', { concurrency: 4 }, () => {
     assert.equal(r.verdict, 'checks_passed');
     assert.deepEqual(r.changedIgnored.sort(), ['a.env', 'big.bin', 'gone.env']);
     assert.deepEqual(r.newIgnored, ['new.env']);
-    assert.match(render(r), /Files that Git ignores, changed or deleted by the job \(not in the patch, not compared with --allow\)\n {2}a\.env\n {2}big\.bin\n {2}gone\.env\n/);
+    assert.match(render(r), /Files that Git ignores, changed or deleted during the job \(not in the patch, not compared with --allow\)\n {2}a\.env\n {2}big\.bin\n {2}gone\.env\n/);
     assert.doesNotMatch(render(r), /secret2/);
+  });
+
+  it('compares the hash only when both sides have one', () => {
+    const file = (size, time, hash) => ({ size, time, hash });
+    assert.ok(sameIgnored(file(1, 1, 'a'), file(1, 2, 'a')) && !sameIgnored(file(1, 1, 'a'), file(1, 1, 'b')));
+    assert.ok(sameIgnored(file(1, 1, 'a'), file(1, 1, null)) && !sameIgnored(file(1, 1, null), file(2, 1, null)) && !sameIgnored(file(1, 1, null), file(1, 2, 'a')));
+    assert.ok(sameIgnored({}, {}) && !sameIgnored({}, file(1, 1, 'a')));
   });
 
   it('a change by the checks is not put on the agent, and a question that changes one is shown', async () => {

@@ -16,7 +16,7 @@ const SUMMARIES = [
   [/^test result: \w+\. (.*)/, (m) => ran(m[1])], // cargo test
   [/^Summary \[.*\] +(\d+)(?:\/\d+)? tests? run:/, (m) => Number(m[1])], // cargo nextest
   [/^Tests:? +((?:\d+ [a-z]+(?:, | \| )?)+)(?: \(\d+.*\)|, \d+ total)?$/, (m) => ran(m[1])], // Jest, Vitest, Pest
-  [/^=* ?((?:\d+ [a-z]+(?:, )?)+) in [\d.]+s\b.*$/, (m) => ran(m[1])], // pytest
+  [/^=* ?((?:\d+ (?:passed|failed|skipped|errors?|warnings?|xfailed|xpassed|deselected|rerun|subtests passed)(?:, )?)+) in [\d.]+s\b.*$/, (m) => ran(m[1])], // pytest
   [/^(?:ok|FAILED) \| (.*)/, (m) => ran(m[1])], // Deno
   [/^(\d+) (?:passing|failing)\b/, (m) => Number(m[1])], // Mocha
   [/^(\d+) (?:passed|failed|flaky)(?: \([\d.]+(?:ms|s|m|h)\))?$/, (m) => Number(m[1])], // Playwright

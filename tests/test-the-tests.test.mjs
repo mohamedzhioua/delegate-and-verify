@@ -71,7 +71,7 @@ describe('the new tests on the old code', { concurrency: 3 }, () => {
   it('leads an editable install of Python into the copy', async () => {
     // Like Python, this check finds the project through a path that is written in the installed packages.
     const dir = project({ '.gitignore': '.venv/\n', 'all.cjs': `process.chdir(require('fs').readFileSync('.venv/lib/__editable__.x.pth', 'utf8')); ${RUNNER.replace("'./tests/'", "process.cwd() + '/tests/'")}` });
-    put(dir, { '.venv/lib/__editable__.x.pth': dir });
+    put(dir, { '.venv/lib/__editable__.x.pth': dir, '.venv/lib/other.pth': `${dir}-2\n` });
     for (const [test, outcome] of [[GOOD, 'fails'], [WEAK, 'passes']]) {
       const r = await tryIt(dir, [...FIX, ...test]);
       assert.deepEqual(outcomes(r), [outcome], render(r));
@@ -153,7 +153,7 @@ describe('the new tests on the old code', { concurrency: 3 }, () => {
     const dir = project();
     put(dir, { 'node_modules/dep/index.js': '' });
     const slow = await tryIt(dir, [...FIX, ...GOOD], { copyLimitMs: -1 });
-    assert.match(render(slow), /the copy could not be made: copying node_modules took more than/);
+    assert.match(render(slow), /the copy did not work: copying node_modules took more than/);
     noCopy(slow);
   });
 

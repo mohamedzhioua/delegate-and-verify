@@ -135,13 +135,13 @@ Testing the tests: the same checks in a copy of the project. This never changes 
   New tests on the old code: test/total.test.js, on the files from before the job
     npm test: PASSES THERE TOO, and fails when the changed files are taken away. So no test that it runs from the copy fails without the change.
   Old tests on the new code: test/total.test.js, as before the job
-    npm test: passes there too. So the tests were not changed to make it pass.
+    npm test: passes there too. So it did not need the changes in these test files.
   Parts of the change, taken back one at a time: 1 of 1 tried
     Without 1 of them EVERY CHECK STILL PASSES:
       src/total.js, @@ -1 +1 @@
         | -export const total = (price, percent) => Math.round(price * (100 - percent) / 100);
         | +export const total = (price, percent) => Math.floor(price * (100 - percent) / 100);
-    No check notices these parts. They may be untested, or the checks may not need them: a comment, a rename, a text, code that does the same as before.
+    No check notices these parts. They may be untested, or the checks may not need them: a comment, a rename, a text, code that does the same as before. Or a check reads the file from another place than the copy.
 ```
 
 - **New tests on the old code.** They should fail there. If they do, you see the last lines: is it the assertion of a new test, or only an import that did not exist yet?
@@ -160,7 +160,7 @@ An agent can skip the test that fails and add one that always passes. The number
 npx delegate-and-verify run --to codex --brief task.md --check "pytest --junitxml=junit.xml" --test-report junit.xml
 ```
 
-It lists the tests that passed before and are skipped or gone now, and the new ones. A renamed test is in both lists. A report that is missing or older than the run is not compared, and the output says so. It is a warning and does not change the verdict, because sometimes a test has to go. Let Git ignore the report file.
+It lists the tests that passed before and are skipped or gone now, and the new ones. Tests whose report file was not written again, for example because nothing changed in that module, are listed apart. A renamed test is in both lists. A report that is missing or older than the run is not compared, and the output says so. It is a warning and does not change the verdict, because sometimes a test has to go. Let Git ignore the report file.
 
 ## Is the work only partly done?
 
@@ -176,7 +176,7 @@ If one of them is as it was, the verdict is `incomplete`, and you see which. A p
 
 Normally the agent works in your folder, and your own edits during the job would count as its work. With `--worktree` the whole job runs in a copy in the run folder: your uncommitted files and your history are in it, and the installed packages too. You can go on working, or start a second job in the same repo.
 
-Your folder is not touched. At the end, the tool prints the `git apply` command that takes the change over, and says if it still fits. Files that Git ignores are not in the copy, and the output names them. `--bring <path>` copies one, such as a local settings file.
+The tool writes nothing into your folder. At the end, the tool prints the `git apply` command that takes the change over, and says if it still fits. Files that Git ignores are not in the copy, and the output names them. `--bring <path>` copies one, such as a local settings file.
 
 ## A second opinion
 
@@ -304,9 +304,9 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
 - **It only lists** ignored files that are new, changed or deleted, submodules, nested repos and files Git was told to stop watching. They are not compared with `--allow`.
 - **Stopping an agent** also stops its child processes, but a process that the agent detached on purpose can stay open. On Windows, so can a program that starts in the very moment of the stop. The tool does not search for it, because a search could stop a program of yours.
 - **`--test-the-tests` can run each check up to 14 more times,** also with old code, against the same database and ports as always. What a check does outside its folder, such as `pip install -e .` or `docker compose up`, happens again too. Each trial runs once, so a test that fails now and then can mislead. Ctrl+C in this step ends only this step. In a check made of two commands (`tsc && vitest`) the second may never start: give two `--check` instead.
-- **A copy is not your folder.** It has your installed packages (`node_modules`, `vendor`, `.venv`), but no other ignored file unless you name it. On Windows, `pytest.exe` in a virtual environment belongs to the real folder: use `python -m pytest`. `--worktree` refuses such a check before the start.
+- **A copy is not your folder.** It has your installed packages (`node_modules`, `vendor`, `.venv`), but no other ignored file. Only `--worktree` can take one along, with `--bring`. Links in the packages that lead out of your repo (`npm link`, `file:../lib`) still lead there, and `--worktree` names them. On Windows, `pytest.exe` in a virtual environment belongs to the real folder: use `python -m pytest`. `--worktree` refuses such a check before the start.
 - **Without `--worktree` it works on your current files.** Do not edit the repo while a job runs, because your edits would count as the agent's.
-- **`--worktree` separates files, not the computer:** ports, a database, Docker and global caches are the same for all. It refuses repos with submodules or Git LFS for now. Sparse checkouts are always refused.
+- **`--worktree` separates files, not the computer:** ports, a database, Docker and global caches are the same for all. It is no wall either: an agent that uses the full path of your folder can still write there. It refuses repos with submodules or Git LFS for now. Sparse checkouts are always refused.
 
 ## Privacy, and what it starts
 

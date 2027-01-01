@@ -206,8 +206,11 @@ export function toPattern(text, option = '--allow') {
   return pattern === '.' ? '**' : pattern;
 }
 
-export async function changedFiles(repo, runDir, before, after, pathspecs = []) {
-  const parts = splitZ(await git(repo.top, ['diff', '--no-renames', '--no-ext-diff', '--name-status', '-z', before, after, '--', ...pathspecs], { env: objectEnv(repo, runDir) }));
+// [ and ] are ordinary characters, as in `app/[lang]/page.tsx`. Git finds the files in a folder by itself only when the pattern has no special character.
+const pathspecs = (pattern, magic = '') => { const plain = pattern.replace(/(?<!\\)[[\]]/g, '\\$&'); return [plain, `${plain}/**`].map((p) => `:(top,${magic}glob)${p}`); };
+
+export async function changedFiles(repo, runDir, before, after, specs = []) {
+  const parts = splitZ(await git(repo.top, ['diff', '--no-renames', '--no-ext-diff', '--name-status', '-z', before, after, '--', ...specs], { env: objectEnv(repo, runDir) }));
   const files = [];
   for (let i = 0; i + 1 < parts.length; i += 2) files.push({ change: { A: 'added', D: 'deleted', M: 'modified', T: 'type changed' }[parts[i]] ?? parts[i], path: parts[i + 1] });
   return files;
@@ -217,12 +220,14 @@ export async function changedFiles(repo, runDir, before, after, pathspecs = []) 
 export async function filesThatFit(repo, runDir, tree, pattern) {
   const env = objectEnv(repo, runDir);
   const nothing = (await git(repo.top, ['hash-object', '-t', 'tree', '--stdin'], { env, input: '' })).trim();
-  return splitZ(await git(repo.top, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', nothing, tree, '--', `:(top,glob)${pattern}`], { env }));
+  return splitZ(await git(repo.top, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', nothing, tree, '--', ...pathspecs(pattern)], { env }));
 }
 
 // Files that must change and may not. Found before anything starts.
 export async function mustButMayNot(repo, mustChange, allow) {
-  return splitZ(await git(repo.top, ['ls-files', '-c', '-o', '--exclude-standard', '-z', '--', ...mustChange.map((p) => `:(top,glob)${p}`), ...allow.map((p) => `:(top,exclude,glob)${p}`)]));
+  const fit = async (patterns) => splitZ(await git(repo.top, ['ls-files', '-c', '-o', '--exclude-standard', '-z', '--', ...patterns.flatMap((p) => pathspecs(p))]));
+  const [must, may] = await Promise.all([fit(mustChange), fit(allow)]); // in one call, `ls-files` forgets files when a pattern is left out of another one
+  return must.filter((path) => !may.includes(path));
 }
 
 export const isIgnored = async (repo, path) => Boolean(await git(repo.top, ['check-ignore', '--', path], { allowFail: true }));
@@ -240,18 +245,19 @@ export async function ignoredFiles(repo) {
 
 // For an ignored file that was there before, such as .env: has it changed? Folders are not looked into.
 const HASH_LIMIT = 1024 * 1024; // above this, or after 100 MB in all, the size and the time decide
+export const sameIgnored = (a, b) => a?.size === b?.size && (a?.hash && b?.hash ? a.hash === b.hash : a?.time === b?.time);
 export async function ignoredState(repo) {
   const state = new Map();
   let left = 100 * HASH_LIMIT;
   for (const path of await ignoredFiles(repo)) {
     const file = join(repo.top, path);
-    let sign = 'folder';
+    let sign = {};
     if (!path.endsWith('/')) {
       try {
         const { size, mtimeMs } = statSync(file); // of the file that a link leads to: an agent can write through it
         const small = size <= HASH_LIMIT && (left -= size) > 0;
-        sign = small ? hashFile(file) ?? 'not readable' : `${size} ${mtimeMs}`;
-      } catch { sign = 'not readable'; }
+        sign = { size, time: mtimeMs, hash: small ? hashFile(file) : null };
+      } catch { /* not readable */ }
     }
     state.set(path, sign);
   }
@@ -261,6 +267,9 @@ export async function ignoredState(repo) {
 // Files the user told Git to stop watching (assume-unchanged, skip-worktree) are skipped by `git add` too.
 const unwatched = (flags) => splitZ(flags).filter((l) => /^[a-zS] /.test(l)).map((l) => l.slice(2));
 export const unwatchedFiles = async (repo) => unwatched(await git(repo.top, ['ls-files', '-v', '-z']));
+
+// Submodules, and repos inside the repo. A snapshot knows only their commit.
+export const reposInside = async (repo, runDir, tree) => splitZ(await git(repo.top, ['ls-tree', '-r', '-z', tree], { env: objectEnv(repo, runDir) })).filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1));
 
 export async function compare(repo, runDir, before, after, allow) {
   const env = objectEnv(repo, runDir);
@@ -272,15 +281,14 @@ export async function compare(repo, runDir, before, after, allow) {
       closeSync(patch);
     }
   };
-  const [files, outside, tree, flags] = await Promise.all([
+  const [files, outside, links, flags] = await Promise.all([
     changedFiles(repo, runDir, before, after),
-    allow?.length ? changedFiles(repo, runDir, before, after, [':/', ...allow.map((p) => `:(top,exclude,glob)${p}`)]) : null,
-    git(repo.top, ['ls-tree', '-r', '-z', after], { env }),
+    allow?.length ? changedFiles(repo, runDir, before, after, [':/', ...allow.flatMap((p) => pathspecs(p, 'exclude,'))]) : null,
+    reposInside(repo, runDir, after),
     git(repo.top, ['ls-files', '-v', '-z']),
     savePatch(),
   ]);
   const outOfScope = (outside ?? (allow ? files : [])).map((f) => f.path);
-  const links = splitZ(tree).filter((l) => l.startsWith('160000 ')).map((l) => l.slice(l.indexOf('\t') + 1));
   return { files, outOfScope, notInspected: [...links, ...unwatched(flags)] };
 }
 

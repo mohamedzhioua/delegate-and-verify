@@ -4,10 +4,10 @@ import { cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import { SETTINGS, UsageError, changedFiles, cleanEnv, compare, filesThatFit, gitState, gitStateChanges, goneLines, ignoredState, isIgnored, mustButMayNot, openRepo, startOfTask, takeSnapshot, toPattern } from './snapshot.mjs';
+import { SETTINGS, UsageError, changedFiles, cleanEnv, compare, filesThatFit, gitState, gitStateChanges, goneLines, ignoredState, isIgnored, mustButMayNot, openRepo, sameIgnored, startOfTask, takeSnapshot, toPattern } from './snapshot.mjs';
 import { COPY_LIMIT_MS } from './copy.mjs';
-import { MOST_RUNS, notTried, testTheTests } from './test-the-tests.mjs';
-import { judgeReports, readReports, seenReports } from './test-report.mjs';
+import { MOST_RUNS, notTried, testTheTests } from './weak-tests.mjs';
+import { judgeReports, readReports, seenReports } from './junit.mjs';
 import { CannotStart, NotFound, findProgram, watch } from './process.mjs';
 import { countTestsIn, fewerTests } from './counts.mjs';
 import { leadEnv, makeWorktree, whyItDoesNotFit } from './worktree.mjs';
@@ -21,7 +21,6 @@ const HOME = join(tmpdir(), `delegate-and-verify${process.getuid ? `-${process.g
 const ORDER = ['not_started', 'stopped', 'timed_out', 'stalled', 'agent_failed', 'out_of_scope', 'git_state_changed', 'no_change', 'incomplete', 'checks_failed', 'unverified'];
 
 const proves = (allow, mustChange, inCopy) => `Proves: what changed, ${allow ? 'that it is inside --allow, ' : ''}${mustChange ? 'that each --must-change file changed (not that it changed enough), ' : ''}that your checks exit 0${inCopy ? ' in the copy (not in your folder)' : ''}.${allow ? '' : ' Scope was not limited (no --allow).'} Does not prove the change is correct. Read patch.diff.`;
-export const PROVES = proves(true, false);
 const GREEN_BEFORE = 'Every check passed before the job too, so on their own they do not show that this change works. Look in the patch for a test that fails without it.';
 const AFTER_OLD_CODE = {
   fails: 'Every check passed before the job too. But with the new tests, a check fails on the old code, so most likely they need the change. Read them in the patch to see if they test the right thing.',
@@ -51,6 +50,7 @@ function footer({ readOnly, allow, mustChange, checks, earlier }) {
 const TEST_FILE = { added: 'new test: make sure it fails without the change', deleted: 'test deleted' };
 const TEST_PATHS = [
   /(^|\/)(tests?|__tests__|specs?|__snapshots__|e2e|cypress)\/|\.(test|spec|e2e|cy)\.[^/]+$|(^|\/)(test_[^/]+|tests|conftest)\.py$|_(test|spec)\.[^/.]+$/i,
+  /(^|\/)(testdata|fixtures|__fixtures__|__mocks__|golden)\/|\.(snap|golden|approved\.[^/]+)$/i, // what a test expects
   /(^|\/)[^/]*Tests?\/|Tests?\.(cs|fs|vb|java|kt|scala|swift|php)$|Spec\.(kt|scala)$/, // MyApp.Tests/, UserTests.cs, UserTest.java
 ];
 const isTest = (path) => TEST_PATHS.some((pattern) => pattern.test(path));
@@ -58,8 +58,9 @@ const SETTINGS_OF_CHECKS = /(^|\/)(package\.json|Makefile|justfile|pyproject\.to
 // What also decides which tests run, or with which packages. Too ordinary for the report, but after such a change the old code cannot be tried fairly.
 const PROJECT_FILES = /(^|\/)([^/]*\.config\.[^/]+|\.[^/]*rc(\.[^/]+)?|[^/]*lock[^/]*\.(json|yaml|yml)|npm-shrinkwrap\.json|pnpm-workspace\.yaml|[^/]+\.lockb?|(deno|nx|turbo|project)\.jsonc?|setup\.py|noxfile\.py|pytest\.ini|requirements[^/]*\.txt|Pipfile|go\.(mod|sum|work)|Gemfile|Rakefile|\.rspec|mix\.exs|composer\.json|phpunit[^/]*|pom\.xml|CMakeLists\.txt|(BUILD|WORKSPACE|MODULE)(\.bazel)?|Package\.swift|project\.pbxproj|Taskfile\.ya?ml|[^/]*\.(gradle|gradle\.kts|csproj|fsproj|vbproj|sln|slnx|props|targets|cmake))$/i;
 const isSetting = (path) => SETTINGS_OF_CHECKS.test(path) || PROJECT_FILES.test(path);
+const GIT_RULES = /(^|\/)\.(gitignore|gitattributes)$/;
 const LOOK_AT_FIRST = [
-  [/(^|\/)\.(gitignore|gitattributes)$/, 'Git rules changed: files may be hidden from this report'],
+  [GIT_RULES, 'Git rules changed: files may be hidden from this report'],
   [{ test: isTest }, ({ change }) => TEST_FILE[change] ?? 'existing test changed: a green check may mean less'],
   [SETTINGS_OF_CHECKS, 'check settings may have changed'],
 ];
@@ -203,10 +204,19 @@ export async function runJob(options) {
   checkOutside(out, repo.top);
   for (const other of [reviews, earlier?.folder]) if (other && out && isInside(out, other)) throw new UsageError('--out must not be inside the folder of the job that is reviewed or continued.');
   if (earlier && isInside(earlier.folder, repo.top)) throw new UsageError(`${earlier.folder} is inside the repo, and a note has to be written there. Move that folder out of the repo first.`);
+  const ignoredWish = [];
+  for (const path of mustChange ?? []) if (!/[*?]/.test(path) && await isIgnored(repo, path)) ignoredWish.push(path);
+  if (ignoredWish.length) throw new UsageError(`Git ignores ${ignoredWish.join(', ')}, and --must-change can only see files that Git compares.`);
+  // The cheap mistakes come before the copy.
+  const text = brief.trimEnd() + (withFooter ? footer({ readOnly, allow, mustChange, checks, earlier }) : '\n');
+  if (adapter.takesTaskArgument && Buffer.byteLength(text) > ARGUMENT_LIMIT) throw new UsageError(`The task is too long for an argument ({task}): at most ${ARGUMENT_LIMIT / 1024} KB here.`);
+  let program;
+  let noProgram = null;
+  try { program = findProgram(adapter.program); } catch (error) { if (!(error instanceof NotFound)) throw error; noProgram = error; }
   // `worktree` is true for a new copy, or what an earlier job of this task says about its copy, which is then the repo here.
   let copy = typeof worktree === 'object' ? worktree : null;
   let runDir;
-  if (worktree === true) {
+  if (worktree === true && !noProgram) {
     runDir = makeRunDir(out);
     const place = relative(realPath(repo.top), realPath(cwd));
     const made = await makeWorktree({ repo, runDir, bring, checks, signal, log, limitMs: copyLimitMs });
@@ -231,8 +241,6 @@ export async function runJob(options) {
 
   async function job() {
     const paths = Object.fromEntries([['brief', 'brief.md'], ['events', adapter.plainText ? 'output.txt' : 'events.jsonl'], ['stderr', 'stderr.txt'], ['report', 'report.md'], ['patch', 'patch.diff'], ['result', 'result.json']].map(([k, v]) => [k, join(runDir, v)]));
-    const text = brief.trimEnd() + (withFooter ? footer({ readOnly, allow, mustChange, checks, earlier }) : '\n');
-    if (adapter.takesTaskArgument && Buffer.byteLength(text) > ARGUMENT_LIMIT) throw new UsageError(`The task is too long for an argument ({task}): at most ${ARGUMENT_LIMIT / 1024} KB here.`);
     writeFileSync(paths.brief, text);
     log(`Run folder: ${runDir}`);
 
@@ -267,7 +275,7 @@ export async function runJob(options) {
       }
       return reportPaths.length && result.checks.every((c) => c[when].ended === 'exit') ? readReports(reportPaths, seen) : null;
     };
-    const finish = () => {
+    const finish = async () => {
       if (!readOnly && task.notJudged.length) problem('unverified', `An earlier job changed files outside --allow or was never compared, and the files from before it are not saved. So look at these yourself: ${task.notJudged.join(', ')}`);
       task.outOfScope = compared && !readOnly ? result.outOfScope : union(earlier?.outOfScope, result.outOfScope);
       task.byChecks = union(task.byChecks, result.changedByChecks);
@@ -278,18 +286,15 @@ export async function runJob(options) {
       result.verdict = ORDER.find((code) => problems.some((p) => p.code === code)) ?? (readOnly ? 'answered' : 'checks_passed');
       const greenBefore = result.checks.length && result.checks.every((c) => c.before?.exitCode === 0);
       result.meaning = result.verdict === 'checks_passed' ? `${proves(allow, mustChange, copy)}${greenBefore ? `\n${AFTER_OLD_CODE[result.testTheTests?.oldCode?.outcome] ?? GREEN_BEFORE}` : ''}` : null;
+      if (copy && result.files.length && ['checks_passed', 'unverified'].includes(result.verdict)) result.doesNotFit = await whyItDoesNotFit(copy.top, paths.patch);
       if (task.start && !(result.agent.session && adapter.canContinue && sizeOf(join(runDir, 'objects')) <= keptLimit)) task.start = null;
       writeFileSync(`${paths.result}.tmp`, `${JSON.stringify(result, null, 2)}\n`);
       renameSync(`${paths.result}.tmp`, paths.result); // the file exists only when it is complete
       return result;
     };
 
-    let program;
-    try {
-      program = findProgram(adapter.program);
-    } catch (error) {
-      if (!(error instanceof NotFound)) throw error;
-      problem('not_started', error instanceof CannotStart ? error.message : `${error.message} If it is installed, your commands may run in a sandbox. Then run this one again outside the sandbox, after the user has agreed (SKILL.md, step 2).`);
+    if (noProgram) {
+      problem('not_started', noProgram instanceof CannotStart ? noProgram.message : `${noProgram.message} If it is installed, your commands may run in a sandbox. Then run this one again outside the sandbox, after the user has agreed (SKILL.md, step 2).`);
       return finish();
     }
 
@@ -304,7 +309,8 @@ export async function runJob(options) {
         task.others = union(earlier.others, task.others.filter((path) => !earlier.byChecks.includes(path)));
         if (!earlier.end) result.notes.push('It is not known what the job before this one changed. So changes made between the jobs cannot be told apart: they are in the patch and judged, and some may not be from the agent.');
         for (const check of result.checks) check.before = earlier.checks.find((c) => c.command === check.command)?.before ?? null;
-        reportBefore = readList(earlier.folder);
+        // With other checks, other tests run. Then a test that is missing in the report is not lost.
+        if (JSON.stringify(earlier.checks.map((c) => c.command)) === JSON.stringify(checks)) reportBefore = readList(earlier.folder);
       } catch (error) {
         log(`The files from before the first job could not be read: ${error.message}`);
       }
@@ -400,11 +406,10 @@ export async function runJob(options) {
       }
       const ignoredAfter = await ignoredState(repo);
       result.newIgnored = [...ignoredAfter.keys()].filter((path) => !ignoredBefore.has(path) || earlier?.newIgnored.includes(path));
-      result.changedIgnored = [...ignoredBefore].filter(([path, state]) => !result.newIgnored.includes(path) && (ignoredAfter.get(path) !== state || earlier?.changedIgnored.includes(path))).map(([path]) => path);
+      result.changedIgnored = [...ignoredBefore].filter(([path, state]) => !result.newIgnored.includes(path) && (!ignoredAfter.has(path) || !sameIgnored(ignoredAfter.get(path), state) || earlier?.changedIgnored.includes(path))).map(([path]) => path);
       result.lookAtFirst = lookAtFirst(result.files);
-      if (copy && result.files.length) result.doesNotFit = await whyItDoesNotFit(copy.top, paths.patch);
       const from = whole ? task.start : before;
-      const edited = result.files.filter((f) => f.change === 'modified' && isTest(f.path)).map((f) => f.path).slice(0, 40);
+      const edited = result.files.filter((f) => f.change === 'modified' && isTest(f.path) && !GIT_RULES.test(f.path)).map((f) => f.path).slice(0, 40);
       for (const [path, { gone, added }] of await goneLines(repo, runDir, from, after, edited)) {
         const entry = result.lookAtFirst.find((f) => f.path === path);
         if (gone.length) Object.assign(entry, { why: `existing test changed, ${gone.length} old line(s) are gone: a green check may mean less`, gone });
@@ -427,7 +432,7 @@ export async function runJob(options) {
     const { untouched = [], empty = [], files: wanted } = result.mustChange ?? {};
     if (!problems.some((p) => p.code === 'no_change')) {
       if (untouched.length) problem('incomplete', `${untouched.length} of ${wanted} file(s) that had to change are as they were (--must-change): ${untouched.slice(0, 20).join(', ')}${untouched.length > 20 ? ` and ${untouched.length - 20} more, all in result.json` : ''}`);
-      for (const pattern of empty) problem('incomplete', `--must-change "${pattern}" fits no file, so nothing there was changed.`);
+      for (const pattern of empty) problem('incomplete', `--must-change "${pattern}" fits no file that Git compares. Is it written from the root of the repo?`);
     }
     if (problems.length) result.lastLines ??= tail(seen.answer || output); // the claim, next to what happened
     if (wrong) return finish(); // code from a job that went wrong is not run
@@ -466,7 +471,7 @@ export async function runJob(options) {
         repo, runDir, place: relative(realPath(repo.top), realPath(cwd)), start: task.start, after, checks: result.checks, isTest, isSetting, signal, log, limitMs: copyLimitMs, partsMs: partsLimitMs,
         reports: reportPaths.filter((path) => isInside(path, repo.top)).map((path) => relative(realPath(cwd), realPath(path))), newTests: result.testReport?.reason === null ? result.testReport.added : null,
         run: (command, name, folder) => runCheck(command, { cwd: folder, logPath: join(runDir, `check-${name}.log`), timeoutMs: checkTimeoutMs, signal, env: { ...leadEnv(baseEnv(), { top: repo.top, folder: join(runDir, 'trial') }), GIT_CEILING_DIRECTORIES: runDir } }),
-      });
+      }).catch((error) => notTried(`the copy did not work: ${error.message}`));
     }
     const trusted = result.checks.some((c) => c.state === 'failed before, passes now') || result.testTheTests?.parts?.reason === null || ['fails', 'passes'].includes(result.testTheTests?.oldCode?.outcome);
     if (copy && !problems.length && !trusted) result.notes.push('Nothing here shows that your checks read the files of the copy, and not those of your folder.');

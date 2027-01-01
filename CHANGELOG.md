@@ -21,6 +21,8 @@ Every change here was asked for by somebody on Reddit. Thank you: Starks1293, SW
 
 - `--review` asks the reviewer to break the code: for each finding an input, what should come out, and what comes out.
 - `--continue` takes over the new options too.
+- `[` and `]` in `--allow` are ordinary characters now, so `--allow "app/[lang]/**"` works. Until now, files deeper in such a folder counted as `out_of_scope`. Character classes such as `[ab]` no longer work.
+- Files that hold what a test expects (`testdata`, `fixtures`, `__mocks__`, `*.snap`, `*.golden`) count as test files under "Look at these first".
 - `result.json` has `mustChange`, `testReport`, `testTheTests`, `worktree` and `changedIgnored`. Each check has `tests`, and `lastLines` when it failed.
 
 ## 0.5.0 - 2027-01-01

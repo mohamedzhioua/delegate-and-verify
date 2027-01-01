@@ -50,16 +50,17 @@ node "<skill>/scripts/cli.mjs" run --to codex --brief <task file> --allow "src/b
 - `--test-the-tests`: when the agent writes or changes tests. It runs the checks up to 14 more times in a copy, so leave it out when one run takes
   minutes, or when the checks change something outside the repo, such as a shared database.
 - `--test-report <file>`: when the checks write a JUnit XML report, or can with an option (`pytest --junitxml=junit.xml`). Lost tests are then named.
-- `--worktree`: when the user wants to go on working in the repo, or you start a second job in it. The job runs in a copy, and you take the change over
-  with the `git apply` command that the report prints, after your review and only if the user wants it. The report names ignored files that are not in
-  the copy: ask the user before you add one with `--bring`, because it may hold secrets.
+- `--worktree`: when the user wants to go on working in the repo, or you start a second job in it. The job runs in a copy, so nothing is in the repo
+  until you take the change over with the `git apply` command that the report prints: after your review, and only if the user wants it. The report names
+  ignored files that are not in the copy: ask the user before you add one with `--bring`, because it may hold secrets. Write no full path of the repo
+  into the task, or the agent may work there.
 - A question about the code: `--read-only`, without `--allow` and `--check`. Time limit: `--timeout 30m` (default 60m). More: `--help`.
 - Exit code 2: the agent did not start. A mistake in the command: correct it and run it again. A message about the repo (merge conflicts,
   another job): tell the user and change nothing.
 
 **Run it in the background, then wait.** A job can take longer than your own command limit, and a killed command gives no verdict. Until the job ends,
 change no file in the repo and start nothing that writes there (tests, a formatter, an install): it would count as the agent's work. Only with
-`--worktree` you may. The first line on stderr names the run folder: `[delegate-and-verify] Run folder: ...`. The job is over when
+`--worktree` you may. A line on stderr names the run folder: `[delegate-and-verify] Run folder: ...`. The job is over when
 `result.json` exists there. If the command is gone and there is no `result.json`, treat the job as failed and look at `git status` yourself.
 
 **Only in Codex: the user decides whether the agent may run outside the sandbox.** The sandbox has no network, and the other agent needs it,
@@ -79,7 +80,7 @@ says that another user owns the folder.
 |---|---|
 | `checks_passed` | Go to step 4. It does not mean the change is correct. Read every line in capitals first. |
 | `unverified` | Nothing shows that it works. Do what the line below the verdict says, or run a check yourself, then step 4. |
-| `incomplete` | Files that had to change are as they were, or a pattern fits no file. The output names them. Ask for the rest in a correction (step 5). |
+| `incomplete` | Files that had to change are as they were: ask for the rest in a correction (step 5). Or a pattern fits no file: check first if you wrote it right, and give the right one in the correction. |
 | `checks_failed` | Read the last lines of the check in the output, or its log in the run folder, then step 5. |
 | `out_of_scope` | Files outside `--allow` changed, so the checks did not run. Look at each one. Not needed: a correction puts it back. Needed: ask the user, then give the longer `--allow` list in the correction. |
 | `git_state_changed` | It staged, committed, switched branch, or changed Git settings or hooks. Tell the user. |
@@ -101,10 +102,12 @@ user when a file like `.env` changed.
 
 What the lines in capitals mean:
 
-- `PASSES THERE TOO`: no new test shows the fix. Ask for one that fails on the old code (step 5).
+- `PASSES THERE TOO`: no new test shows the change. After a bug fix or new behaviour, ask for one that fails on the old code (step 5). After a refactor
+  this is right, so ask for nothing.
 - `FAILS THERE` under "Old tests on the new code": the check is green only because an old test was changed. Unless the task asked for other behaviour, the
   test was weakened.
-- `EVERY CHECK STILL PASSES` without a part: nothing tests that part. If it is more than a comment, a text or a rename, ask for a test.
+- `EVERY CHECK STILL PASSES` without a part: your checks did not notice that part. Read it. If it changes what the code does, ask for a test of it. If it
+  is a comment, a text, a rename or a cleanup, leave it.
 - `TESTS LOST` or `FEWER TESTS`: find the lost ones. A renamed test is listed as gone and as new.
 - When a new test fails on the old code, read its last lines. If it stops at an import or a missing name, it shows only that the code is new.
 
@@ -127,5 +130,9 @@ Always report the verdict word, the checks with their exit codes, and anything y
 
 ## Several tasks
 
-Never two jobs at once in the same working tree, except with `--worktree`, and then only tasks that touch different files. Cut the work into tasks that can be reviewed and tested alone, and show the list to the user.
-Start the next one only after a good verdict and your review of the last patch. No commit is needed in between: each patch holds its own task.
+Cut the work into tasks that can be reviewed and tested alone, and show the list to the user. Start the next one only after a good verdict and your review
+of the last patch. No commit is needed in between: each patch holds its own task. Never two jobs at once in the same working tree.
+
+With `--worktree` jobs can run at the same time, if they touch different files. Each copy is made from the repo as it is at that moment, so a task that
+needs the change of another one starts only after you have applied that patch. Apply the patches one after the other, and then run the checks in the repo:
+each job was tested without the others.

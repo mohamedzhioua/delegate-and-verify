@@ -1,7 +1,7 @@
 // The tests by name, from a JUnit XML report.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { compareTests, readTests } from '../skills/delegate-and-verify/scripts/test-report.mjs';
+import { compareTests, judgeReports, readTests } from '../skills/delegate-and-verify/scripts/junit.mjs';
 
 const pytest = (cases) => `<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="${cases.length}" time="0.1" timestamp="2027-01-01T10:00:00" hostname="x">${cases.map(([name, inner]) => `<testcase classname="tests.test_cart" name="${name}" time="0.001"${inner ? `>${inner}</testcase>` : ' />'}`).join('')}</testsuite></testsuites>`;
 const SKIP = '<skipped type="pytest.skip" message="later">tests/test_cart.py:3: later</skipped>';
@@ -36,6 +36,15 @@ describe('the report of a test runner', () => {
     assert.equal(readTests('<html><body>404</body></html>'), null);
     assert.equal(readTests(''), null);
     assert.deepEqual(readTests('<testsuites/>'), []);
+  });
+
+  it('a test is not lost when its report file was not written again', () => {
+    const t = (name, file, result = 'passed') => ({ name, file, result });
+    const before = { tests: [t('a', 'one.xml'), t('same', 'one.xml'), t('b', 'two.xml'), t('same', 'two.xml')], files: ['one.xml', 'two.xml'] };
+    const r = judgeReports(before, { tests: [t('same', 'one.xml')], files: ['one.xml'], notRead: [] });
+    assert.deepEqual([r.gone, r.notSeen, r.notWritten], [['a'], ['same', 'b'], ['two.xml']]);
+    const moved = judgeReports(before, { tests: before.tests.map((test) => ({ ...test, file: 'three.xml' })), files: ['three.xml'], notRead: [] });
+    assert.deepEqual([moved.gone, moved.notSeen, moved.added], [[], [], []]);
   });
 
   it('counts tests with the same name, and leaves a failed one to the check itself', () => {

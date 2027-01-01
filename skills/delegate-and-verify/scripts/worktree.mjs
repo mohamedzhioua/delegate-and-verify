@@ -5,7 +5,7 @@ import { copyFileSync, constants, existsSync, lstatSync, mkdirSync, rmSync, writ
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { copyPackages, isInside, packagesOf } from './copy.mjs';
-import { UsageError, checkOut, git, ignoredFiles, takeSnapshot, unwatchedFiles } from './snapshot.mjs';
+import { UsageError, checkOut, git, ignoredFiles, reposInside, takeSnapshot, unwatchedFiles } from './snapshot.mjs';
 
 // Local settings that decide what a file looks like. All others stay behind: one could start a program, or push to a server.
 const SETTINGS_TO_TAKE = ['core.autocrlf', 'core.eol', 'core.safecrlf', 'core.fileMode', 'core.symlinks', 'core.ignoreCase', 'core.precomposeUnicode', 'core.excludesFile', 'core.attributesFile'];
@@ -44,8 +44,10 @@ export async function makeWorktree({ repo, runDir, bring = [], checks = [], sign
   await refuseWhatIsLost(repo);
   const wanted = bring.map((text) => (isAbsolute(text) ? relative(top, text) : text).replaceAll('\\', '/').replace(/^(\.\/)+|\/+$/g, ''));
   for (const [i, path] of wanted.entries()) {
-    if (!path || path.split('/').includes('..') || !existsSync(join(top, path))) throw new UsageError(`--bring "${bring[i]}" is no file or folder in the repo. Write it from the root of the repo.`);
-    if (lstatSync(join(top, path)).isSymbolicLink()) throw new UsageError(`--bring "${bring[i]}" is a link, and a link could lead the agent out of the copy.`);
+    const parts = path.split('/');
+    if (!path || parts.includes('..') || parts.includes('.') || !existsSync(join(top, path))) throw new UsageError(`--bring "${bring[i]}" is no file or folder in the repo. Write each one from the root of the repo, such as --bring .env.`);
+    if (/^(\.git|git~\d+)$/i.test(parts[0])) throw new UsageError('--bring does not take .git: the copy has a Git repo of its own, without your remotes, hooks and sign-ins.');
+    if (parts.some((_, n) => lstatSync(join(top, ...parts.slice(0, n + 1))).isSymbolicLink())) throw new UsageError(`--bring "${bring[i]}" is a link, and a link could lead the agent out of the copy.`);
   }
   let folder = join(runDir, 'worktree', basename(top)); // the same name: Docker Compose and others name things after the folder
   try {
@@ -75,17 +77,18 @@ export async function makeWorktree({ repo, runDir, bring = [], checks = [], sign
     const packages = await packagesOf(repo);
     const folders = [...new Set([...packages, ...wanted.filter((path) => lstatSync(join(top, path)).isDirectory())])];
     if (folders.length) log(`Copying ${folders.join(', ')}. That can take some minutes`);
-    refuseLeadBack(await copyPackages(top, folder, folders, { signal, limitMs }), checks, process.env, top);
+    const { leadBack, outside } = await copyPackages(top, folder, folders, { signal, limitMs });
+    refuseLeadBack(leadBack, checks, process.env, top);
     for (const path of wanted) {
       if (folders.includes(path) || existsSync(join(folder, path))) continue;
       mkdirSync(dirname(join(folder, path)), { recursive: true });
       copyFileSync(join(top, path), join(folder, path), constants.COPYFILE_EXCL);
     }
-    const there = new Set([...folders, ...wanted]);
-    const missing = (await ignoredFiles(repo)).filter((path) => !there.has(path.replace(/\/$/, '')));
-    return { folder, top, brought: wanted, missing, unwatched: await unwatchedFiles(repo) };
+    const there = [...folders, ...wanted];
+    const missing = (await ignoredFiles(repo)).filter((path) => !there.some((one) => path === one || path.startsWith(`${one}/`)));
+    return { folder, top, brought: wanted, missing, unwatched: await unwatchedFiles(repo), repos: await reposInside(repo, runDir, tree), outside };
   } catch (error) {
-    rmSync(join(runDir, 'worktree'), { recursive: true, force: true });
+    for (const name of ['worktree', 'objects', 'index-start', 'index-tree']) rmSync(join(runDir, name), { recursive: true, force: true }); // --out is free again
     throw error instanceof UsageError ? error : new UsageError(`The copy for --worktree could not be made: ${error.message}`);
   }
 }

@@ -71,7 +71,7 @@ export function readReports(paths, seen) {
     if (seen.get(file)?.sign === sign) continue;
     let found = null;
     try { found = size > FILE_LIMIT ? null : readTests(readFileSync(file, 'utf8')); } catch { /* not readable */ }
-    if (found) { files.push(file); tests = [...tests ?? [], ...found]; } else notRead.push(file);
+    if (found) { files.push(file); tests = [...tests ?? [], ...found.map((test) => ({ ...test, file }))]; } else notRead.push(file);
   }
   return { tests, files, notRead };
 }
@@ -99,8 +99,11 @@ export function compareTests(before, after) {
 
 // Both rounds of the checks together. `before` and `after` come from readReports, or are null when that round has no report to trust.
 export function judgeReports(before, after) {
-  const found = { reason: null, passedBefore: null, passedNow: null, skipped: [], gone: [], added: [], failed: [], notWritten: (before?.files ?? []).filter((file) => !after?.files.includes(file)), notRead: after?.notRead ?? [] };
+  const found = { reason: null, passedBefore: null, passedNow: null, skipped: [], gone: [], notSeen: [], added: [], failed: [], notWritten: (before?.files ?? []).filter((file) => !after?.files.includes(file)), notRead: after?.notRead ?? [] };
   const reason = !before?.tests ? 'no report was written before the job' : !after?.tests ? 'no report was written after the job' : null;
   if (reason) return { ...found, reason };
-  return { ...found, ...compareTests(before.tests, after.tests), failed: after.tests.filter((t) => t.result === 'failed').map((t) => t.name) };
+  const all = compareTests(before.tests, after.tests);
+  // A file that was not written again may belong to a module that did not run again because nothing changed there. Its tests are not lost.
+  const gone = compareTests(before.tests.filter((t) => !found.notWritten.includes(t.file)), after.tests).gone;
+  return { ...found, ...all, gone, notSeen: all.gone.filter((name) => !gone.includes(name)), failed: after.tests.filter((t) => t.result === 'failed').map((t) => t.name) };
 }

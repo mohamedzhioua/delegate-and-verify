@@ -83,8 +83,8 @@ function runDemos() {
     }))));
 }
 
-// Times and the number of output lines differ from run to run and between npm versions.
-const stable = (text) => text.replace(/\d+(\.\d+)? s, \d+ lines of output/g, 'N s, N lines of output').replace(/\d+(\.\d+)?ms/g, 'N ms');
+// Times, the number of output lines, and the last lines of a check differ from run to run, and between systems and versions of npm and Node.
+const stable = (text) => text.replace(/^ +\|.*\n/gm, '').replace(/\d+(\.\d+)? s, \d+ lines of output/g, 'N s, N lines of output').replace(/\d+(\.\d+)?ms/g, 'N ms');
 const reports = () => readdirSync(join(root, 'evidence')).filter((f) => f.endsWith('.json')).sort()
   .map((file) => ({ file, ...JSON.parse(read(`evidence/${file}`)) }));
 const passed = (r) => `${r.jobs.filter((j) => j.ok).length} of ${r.jobs.length}`;
