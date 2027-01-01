@@ -1,6 +1,6 @@
 # Design: delegate-and-verify
 
-Status: built as described, 2026-12-31.
+Status: built as described, 2027-01-01.
 
 **Promise:** give a coding task to any coding agent and get back proof, not a claim.
 
