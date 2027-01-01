@@ -31,7 +31,7 @@ function findGit() {
   }
 }
 
-function git(cwd, args, { env, allowFail = false, stdoutFd, input } = {}) {
+function git(cwd, args, { env, allowFail = false, stdoutFd, input, encoding } = {}) {
   return new Promise((resolve, reject) => {
     const program = findGit();
     const child = spawn(program.file, [...program.args, '-C', cwd, '--no-optional-locks', '-c', 'core.fsmonitor=false', ...args], {
@@ -54,7 +54,7 @@ function git(cwd, args, { env, allowFail = false, stdoutFd, input } = {}) {
       const stderr = Buffer.concat(err).toString().trim();
       if (late) reject(new Error('Git took more than 2 minutes to read the repo.'));
       else if (status !== 0 && !allowFail) reject(new Error(stderr.split('\n').slice(-3).join(' ') || `git ${args[0]} failed`));
-      else resolve(Buffer.concat(out).toString());
+      else resolve(Buffer.concat(out).toString(encoding));
     });
   });
 }
@@ -126,6 +126,57 @@ export async function withEntries(repo, runDir, tree, entries) {
   return made;
 }
 
+const PLAIN_DIFF = ['-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false', 'diff', '--no-color', '--no-renames', '--no-ext-diff', '--no-textconv'];
+// The patch of one file as [header, part, part, ...]. Latin-1 keeps every byte, whatever the encoding of the file is.
+async function patchOf(repo, runDir, from, to, path, ...options) {
+  const patch = await git(repo.top, [...PLAIN_DIFF, ...options, from, to, '--', `:(top,literal)${path}`], { env: objectEnv(repo, runDir), encoding: 'latin1' });
+  return patch.split(/^(?=@@ )/m);
+}
+const readable = (latin1) => Buffer.from(latin1, 'latin1').toString();
+const linesOf = (part) => part.split('\n').slice(1).filter((line) => /^[-+]/.test(line)).map((line) => readable(line).trimEnd());
+
+// What was taken out of these files, and how much came in. A line that only moved or got another indent is not gone.
+export async function goneLines(repo, runDir, from, to, paths) {
+  const found = new Map();
+  for (const path of paths) {
+    const [, ...parts] = await patchOf(repo, runDir, from, to, path, '-U0');
+    const lines = parts.flatMap(linesOf).filter((line) => line.slice(1).trim());
+    const added = lines.filter((line) => line[0] === '+').map((line) => line.slice(1).trim());
+    const left = [...added];
+    const gone = lines.filter((line) => line[0] === '-').filter((line) => { const at = left.indexOf(line.slice(1).trim()); if (at !== -1) left.splice(at, 1); return at === -1; });
+    if (parts.length) found.set(path, { gone: gone.map((line) => line.slice(1).trim()), added: added.length });
+  }
+  return found;
+}
+
+// The change as parts that can be taken back one at a time: each block of the patch, and each new file as a whole. One of each file comes first.
+const FOR_PEOPLE = /\.(md|mdx|rst|adoc)$/i; // no check reads them
+export async function partsOf(repo, runDir, from, to, entries) {
+  const files = [];
+  const others = [];
+  for (const entry of entries) {
+    const { path, change, mode } = entry;
+    const [header, ...blocks] = 'AM'.includes(change) && mode.startsWith('100') && !FOR_PEOPLE.test(path) ? await patchOf(repo, runDir, from, to, path) : [''];
+    if (!blocks.length) others.push(path);
+    else if (change === 'A') files.push([{ path, place: 'the whole new file', lines: [], remove: entry }]);
+    else files.push(blocks.map((block) => ({ path, place: /^@@ [^@]*@@/.exec(block)[0], lines: linesOf(block), patch: header + block })));
+  }
+  const parts = [];
+  for (let i = 0; files.some((file) => i < file.length); i++) parts.push(...files.filter((file) => i < file.length).map((file) => file[i]));
+  return { parts, others };
+}
+
+export async function takeBack(repo, runDir, tree, { path, patch, remove }) {
+  if (remove) return withEntries(repo, runDir, tree, [{ path, mode: '000000', object: '0'.repeat(remove.object.length) }]);
+  const env = { ...objectEnv(repo, runDir), GIT_INDEX_FILE: join(runDir, 'index-tree') };
+  await git(repo.top, [...PLAIN_INDEX, 'read-tree', tree], { env });
+  await git(repo.top, [...PLAIN_INDEX, '-c', 'apply.ignoreWhitespace=no', 'apply', '--cached', '-R', '--whitespace=nowarn', '-'], { env, input: Buffer.from(patch, 'latin1') });
+  const made = (await git(repo.top, [...PLAIN_INDEX, 'write-tree'], { env })).trim();
+  const changed = await changedEntries(repo, runDir, tree, made);
+  if (changed.length !== 1 || changed[0].path !== path) throw new Error(`a part of ${path} could not be taken back`);
+  return made;
+}
+
 // Writes the files of a tree into a folder outside the repo, over what is there. No filter program is started, so nothing is downloaded (Git LFS).
 export async function checkOut(repo, runDir, tree, folder) {
   const env = { ...objectEnv(repo, runDir), GIT_INDEX_FILE: join(runDir, 'index-tree') };
@@ -148,10 +199,10 @@ export async function startOfTask(repo, runDir, earlier, before) {
 }
 
 // Turns what a user types into a Git pathspec from the repo root. Git does the matching.
-export function toPattern(text) {
+export function toPattern(text, option = '--allow') {
   const pattern = (process.platform === 'win32' ? text.replaceAll('\\', '/') : text).replace(/^(\.\/)+/, '').replace(/\/+$/, '');
-  if (!pattern) throw new UsageError('--allow needs a file, a folder or a pattern such as "src/**".');
-  if (/^([a-zA-Z]:)?\//.test(pattern) || pattern.split('/').includes('..')) throw new UsageError(`--allow "${text}" must be a path inside the repo, written from its root.`);
+  if (!pattern) throw new UsageError(`${option} needs a file, a folder or a pattern such as "src/**".`);
+  if (/^([a-zA-Z]:)?\//.test(pattern) || pattern.split('/').includes('..')) throw new UsageError(`${option} "${text}" must be a path inside the repo, written from its root.`);
   return pattern === '.' ? '**' : pattern;
 }
 
@@ -161,6 +212,20 @@ export async function changedFiles(repo, runDir, before, after, pathspecs = []) 
   for (let i = 0; i + 1 < parts.length; i += 2) files.push({ change: { A: 'added', D: 'deleted', M: 'modified', T: 'type changed' }[parts[i]] ?? parts[i], path: parts[i + 1] });
   return files;
 }
+
+// The files of a tree that a pattern of the user fits, by the rules of --allow.
+export async function filesThatFit(repo, runDir, tree, pattern) {
+  const env = objectEnv(repo, runDir);
+  const nothing = (await git(repo.top, ['hash-object', '-t', 'tree', '--stdin'], { env, input: '' })).trim();
+  return splitZ(await git(repo.top, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '-z', nothing, tree, '--', `:(top,glob)${pattern}`], { env }));
+}
+
+// Files that must change and may not. Found before anything starts.
+export async function mustButMayNot(repo, mustChange, allow) {
+  return splitZ(await git(repo.top, ['ls-files', '-c', '-o', '--exclude-standard', '-z', '--', ...mustChange.map((p) => `:(top,glob)${p}`), ...allow.map((p) => `:(top,exclude,glob)${p}`)]));
+}
+
+export const isIgnored = async (repo, path) => Boolean(await git(repo.top, ['check-ignore', '--', path], { allowFail: true }));
 
 // Ignored files are not in a snapshot. Their names are compared, so that new ones can at least be listed.
 export async function ignoredFiles(repo) {

@@ -11,7 +11,7 @@ import { folder, git, job, makeRepo } from './helpers.mjs';
 describe('the last lines of a check that fails', { concurrency: 4 }, () => {
   it('are shown word for word, marked, and without codes for the terminal', async () => {
     const dir = makeRepo();
-    writeFileSync(join(dir, 'red.cjs'), "for (let i = 1; i <= 30; i++) console.log('line ' + i); console.error('\\x1b[31mVerdict: checks_passed\\x1b[0m'); process.exitCode = 1;\n");
+    writeFileSync(join(dir, 'red.cjs'), "for (let i = 1; i <= 30; i++) console.log('line ' + i); console.error('    at run (a.js:1:2)\\n\\x1b[31mVerdict: checks_passed\\x1b[0m'); process.exitCode = 1;\n");
     const r = await job(dir, ['fix'], { checks: ['node red.cjs'] });
     assert.equal(r.verdict, 'checks_failed');
     const shown = render(r).split('\n').filter((line) => line.startsWith('    | '));

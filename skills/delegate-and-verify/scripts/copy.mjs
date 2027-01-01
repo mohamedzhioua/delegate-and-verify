@@ -1,0 +1,141 @@
+// A copy of the project outside the repo, with its installed packages.
+import { constants, mkdirSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { copyFile, mkdir, readFile, readdir, readlink, stat, statfs, symlink, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { checkOut, ignoredFiles } from './snapshot.mjs';
+import { readReports, seenReports } from './test-report.mjs';
+
+export const COPY_LIMIT_MS = 5 * 60_000;
+const KEEP_FREE = 1024 ** 3; // bytes on the drive of the copy
+const PACKAGES = /(^|\/)(node_modules|\.venv|venv|vendor)\/$/; // installed packages: Git ignores them, and most tests need them
+// Text files of Python that hold the path of the project: an install in place (`pip install -e`, `uv sync`), and the programs of a virtual environment.
+// On Windows those programs are .exe files. They stay as they are and lead to the real project, which the run without the changed files then shows.
+const LEADS_TO_PROJECT = /\.pth$|(^|[\\/])__editable__[^\\/]*\.py$|(^|[\\/])\.?venv[\\/](bin|Scripts)[\\/][^\\/]+$/;
+
+// The path of the repo becomes the path of the copy, in each way that such a file may write it.
+async function leadToCopy(file, top, copy) {
+  const bytes = await readFile(file);
+  if (bytes.includes(0)) return; // a program
+  const old = bytes.toString('utf8');
+  let text = old;
+  for (const write of [(path) => path, (path) => path.replaceAll('\\', '\\\\'), (path) => path.replaceAll('\\', '/')]) text = text.replaceAll(write(resolve(top)), () => write(copy));
+  if (text !== old) await writeFile(file, text);
+}
+
+export function isInside(folder, path) {
+  const way = relative(folder, path);
+  return way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
+
+export const packagesOf = async (repo) => (await ignoredFiles(repo)).filter((path) => PACKAGES.test(path)).map((path) => path.slice(0, -1));
+
+// A real copy, never a link to the folder of the user: a check may write there, and somebody may delete the copy.
+// A link inside the repo, such as a workspace package, leads to the same place inside the copy.
+export async function copyPackages(top, copy, folders, { signal, limitMs }) {
+  const end = Date.now() + limitMs;
+  const queue = [...folders];
+  const copyFolder = async (path) => {
+    if (signal?.aborted) throw new Error('it was interrupted');
+    if (Date.now() > end) throw new Error(`copying ${folders.join(', ')} took more than ${Math.round(limitMs / 1000)} s`);
+    await mkdir(join(copy, path), { recursive: true });
+    const { bavail, bsize } = await statfs(copy);
+    if (bavail * bsize < KEEP_FREE) throw new Error('less than 1 GB is free on that drive');
+    for (const item of await readdir(join(top, path), { withFileTypes: true })) {
+      const from = join(top, path, item.name);
+      const to = join(copy, path, item.name);
+      if (item.isDirectory()) queue.push(join(path, item.name));
+      else if (item.isSymbolicLink()) {
+        const target = resolve(dirname(from), await readlink(from));
+        const isFolder = await stat(from).then((s) => s.isDirectory(), () => null);
+        if (isFolder === null) continue; // leads nowhere
+        if (process.platform === 'win32' && !isFolder) await copyFile(from, to); // Windows may refuse links to files
+        else await symlink(isInside(top, target) ? join(copy, relative(top, target)) : target, to, 'junction');
+      } else if (item.isFile()) {
+        await copyFile(from, to, constants.COPYFILE_FICLONE);
+        if (LEADS_TO_PROJECT.test(join(path, item.name))) await leadToCopy(to, top, copy);
+      }
+    }
+  };
+  let working = 0;
+  let failure = null;
+  await Promise.all(Array.from({ length: 16 }, async () => {
+    while (!failure && (queue.length || working)) {
+      if (!queue.length) { await new Promise((done) => setTimeout(done, 5)); continue; }
+      working++;
+      try { await copyFolder(queue.pop()); } catch (error) { failure ??= error; } finally { working--; }
+    }
+  }));
+  if (failure) throw failure; // only now, when nobody writes to the copy any more
+}
+
+// On Windows a program can hold a folder for a moment after it has ended.
+async function retry(action) {
+  for (let tries = 0; ; tries++) {
+    try { return action(); } catch (error) { if (tries === 25) throw error; }
+    await new Promise((done) => setTimeout(done, 200));
+  }
+}
+
+const remove = (folder) => retry(() => rmSync(folder, { recursive: true, force: true })).then(() => true, () => false);
+
+// Runs the checks on any tree, each time in a new copy, so nothing is left of the run before, such as build output. Only the packages move over.
+// No single file is ever deleted in a copy: a check could have put a link to the real project there.
+// The same tree runs once. `run(command, name, folder)` runs one check, and `reports` are paths from the folder of the job.
+export function trialCopy({ repo, runDir, place, commands, reports = [], run, signal, log, limitMs = COPY_LIMIT_MS }) {
+  const copy = join(runDir, 'trial');
+  const used = `${copy}-used`;
+  const cwd = join(copy, place);
+  const known = new Map();
+  const packages = [];
+  let first = true;
+  let broken = null; // a copy that failed once is not tried again
+
+  async function prepare(tree) {
+    if (!first) await retry(() => renameSync(copy, used));
+    await checkOut(repo, runDir, tree, copy);
+    if (first) {
+      packages.push(...await packagesOf(repo));
+      if (packages.length) log(`Copying ${packages.join(', ')}. That can take some minutes`);
+      await copyPackages(repo.top, copy, packages, { signal, limitMs });
+    } else {
+      for (const path of packages) {
+        if (!isInside(realpathSync(used), realpathSync(join(used, path)))) throw new Error(`a check put a link in the place of ${path}`); // it may lead to the real one
+        mkdirSync(dirname(join(copy, path)), { recursive: true });
+        await retry(() => renameSync(join(used, path), join(copy, path)));
+      }
+      await remove(used);
+    }
+    first = false;
+    mkdirSync(cwd, { recursive: true });
+  }
+
+  return {
+    packages,
+    // { checks: one result for each command, tests: from the report }. With `untilRed` it ends at the first check that fails. Null after an interruption.
+    async run(tree, name, what, { untilRed = false } = {}) {
+      if (known.has(tree)) return known.get(tree);
+      if (signal?.aborted) return null;
+      if (broken) throw broken;
+      try { await prepare(tree); } catch (error) { broken = error; throw error; }
+      const paths = reports.map((path) => resolve(cwd, path));
+      const seen = seenReports(paths);
+      const checks = [];
+      for (const [i, command] of commands.entries()) {
+        if (signal?.aborted) return null;
+        log(`In the copy, ${what}: ${command}`);
+        checks.push(await run(command, `${i + 1}-${name}`, cwd));
+        if (untilRed && checks.at(-1).exitCode !== 0) break;
+      }
+      if (signal?.aborted) return null;
+      const result = { checks, tests: paths.length ? readReports(paths, seen).tests : null };
+      known.set(tree, result);
+      return result;
+    },
+    // The folder that could not be deleted, or null.
+    async remove() {
+      let left = null;
+      for (const folder of [used, copy]) if (!await remove(folder)) left = folder;
+      return left;
+    },
+  };
+}
