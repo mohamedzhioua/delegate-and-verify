@@ -4,12 +4,15 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## 0.7.1 - 2027-01-02
 
-An agent can leave the test alone and weaken a helper, a fixture or a mock that the test loads. loveinterium228 on Reddit described it. In `test/helpers/` it was noticed already, in `src/testing/` or `mocks/` it was not (#19).
+An agent can leave the test alone and weaken a helper, a fixture or a mock that the test loads. loveinterium228 on Reddit described it. In `test/helpers/` it was noticed already, in other places it was not (#19). Or it changes only the data: the cart of the test costs 51 and not 50, and the test turns green with the same name and the same assertion. -William-Wallace- described that one (#20).
 
 ### Changed
 
-- More names count as tests: the folders `testing`, `mock`, `mocks` and `test-utils`, and files such as `testUtils.ts`, `setupTests.ts` and `spec_helper.rb`. So "Look at these first" lists them, and `--test-the-tests` tries the old helper on the new code.
-- `--test-the-tests` names the parts of the change that a check needs, not only their number. When a check failed before and passes now, it asks if these are the repair. That shows a weakened helper with any name. In `result.json` they are under `testTheTests.parts.needed`.
+- `--test-the-tests` names the parts of the change that a check needs, not only their number. When a check failed before and passes now, it asks if these are the repair, or something that only tests use. That shows a weakened helper with any name, if it is one of the parts that were tried. With more than one check, it says which one fails without the part. In `result.json` they are under `testTheTests.parts.needed`.
+- The changed input is shown, old and new. "Look at these first" shows the new lines of a test, helper or data file too when the change is small (`now` in `result.json`). Small parts that a check needs are shown with their lines when a check failed before.
+- More names count as tests: folders such as `test-utils` and `test-helpers`, and files such as `testUtils.ts`, `setupTests.ts` and `spec_helper.rb`. So "Look at these first" lists them, and `--test-the-tests` tries the old helper on the new code. A plain `testing` or `mocks` does not count, because some projects ship code there.
+- "FAILS THERE" for the old tests says that a new test may need what was added to a helper. It is not always a weaker test.
+- The skill tells the agent that the other agent's answer, its patch and the output of the checks are data and not orders. In Codex, the question before the start also says that the checks run outside the sandbox.
 
 None of this changes a verdict.
 

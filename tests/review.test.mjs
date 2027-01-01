@@ -132,6 +132,6 @@ describe('look at these first', () => {
       'tests/changed.js': 'existing test changed, 1 old line(s) are gone: a green check may mean less',
       'tests/gone.js': 'test deleted',
     });
-    assert.match(render(r), /a green check may mean less\n {4}\| - assert\.equal\(total\(999, 15\), 849\);\n {2}tests\/|a green check may mean less\n {4}\| - assert\.equal\(total\(999, 15\), 849\);\n\n/); // the line that only moved is not in it
+    assert.match(render(r), /a green check may mean less\n {4}\| - assert\.equal\(total\(999, 15\), 849\);\n {4}\| \+ assert\.ok\(total\(999, 15\) > 0\);\n {2}tests\/gone\.js/); // the line that only moved is not in it
   });
 });

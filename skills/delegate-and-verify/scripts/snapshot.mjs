@@ -164,7 +164,7 @@ export async function goneLines(repo, runDir, from, to, paths) {
     const added = lines.filter((line) => line[0] === '+').map((line) => line.slice(1).trim());
     const left = [...added];
     const gone = lines.filter((line) => line[0] === '-').filter((line) => { const at = left.indexOf(line.slice(1).trim()); if (at !== -1) left.splice(at, 1); return at === -1; });
-    if (parts.length) found.set(path, { gone: gone.map((line) => line.slice(1).trim()), added: added.length });
+    if (parts.length) found.set(path, { gone: gone.map((line) => line.slice(1).trim()), added: added.length, now: left });
   }
   return found;
 }

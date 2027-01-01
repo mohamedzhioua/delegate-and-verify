@@ -165,7 +165,7 @@ function renderTestTheTests({ testTheTests: t, task, checks }) {
   }
   question('Old tests on the new code', t.oldTests, `, as before ${before}`, {
     fails: (c) => [
-      `    ${c.command}: FAILS THERE (exit ${c.run.exitCode}), and passes with the tests from after the job. So this green check needed the tests to change. If the task did not ask for another behaviour, an old test was weakened.`,
+      `    ${c.command}: FAILS THERE (exit ${c.run.exitCode}), and passes with the tests from after the job. So this green check needed the tests to change. A new test may need what was added to these files. If not, and the task did not ask for another behaviour, an old test or helper was weakened.`,
       ...lastLinesOf(c.run, 12, '      '), `      Log: ${c.run.log}`],
     passes: (c) => [`    ${c.command}: passes there too. So it did not need the changes in these test files.`],
   });
@@ -176,8 +176,10 @@ function renderTestTheTests({ testTheTests: t, task, checks }) {
     out.push(`  Parts of the change, taken back one at a time: ${p.tried} of ${p.total} tried${p.tried < p.total ? ' (at most 10, and no new one after 15 minutes)' : ''}${p.stopped ? `. It ended early: ${p.stopped}` : ''}`);
     if (p.noticed) {
       out.push(`    Without ${p.noticed} of them a check fails. That shows that they are used, not that they are tested well: code that no longer compiles fails too.`);
-      if (checks.some((c) => c.state === 'failed before, passes now')) out.push(`    A check failed before ${before} and passes now. Are these the repair, or something that only tests use?`);
-      out.push(...p.needed.map((n) => `      ${n.path}, ${n.place}`));
+      const green = checks.filter((c) => c.state === 'failed before, passes now').map((c) => `"${c.command}"`);
+      if (green.length) out.push(`    ${green.join(' and ')} failed before ${before} and ${green.length > 1 ? 'pass' : 'passes'} now. Are these the repair, or something that only tests use?`);
+      const small = (lines) => ['-', '+'].every((sign) => lines.filter((line) => line[0] === sign).length < 4);
+      for (const n of p.needed) out.push(`      ${n.path}, ${n.place}${checks.length > 1 ? `: "${n.check}" fails` : ''}`, ...(green.length && small(n.lines) ? quote(n.lines, 6, '        ') : []));
     }
     if (p.unnoticed.length) {
       out.push(`    Without ${p.unnoticed.length} of them EVERY CHECK STILL PASSES:`);
@@ -236,7 +238,7 @@ export function render(r) {
     out.push('', 'Look at these first');
     let most = 15; // lines in all
     for (const f of r.lookAtFirst) {
-      const lines = f.gone?.length && most > 0 ? quote(f.gone.map((line) => `- ${line}`), Math.min(5, most)) : [];
+      const lines = f.gone?.length && most > 0 ? quote([...f.gone.map((line) => `- ${line}`), ...(f.now ?? []).map((line) => `+ ${line}`)], Math.min(f.now ? 6 : 5, most)) : [];
       most -= lines.length;
       out.push(`  ${f.path}: ${f.why}`, ...lines);
     }

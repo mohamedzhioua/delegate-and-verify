@@ -98,7 +98,8 @@ export async function testTheTests({ repo, runDir, place, start, after, checks, 
         }
         if (!tried) break;
         state.tried++;
-        if (tried.checks.some((r) => r.exitCode !== 0)) { state.noticed++; state.needed.push({ path: part.path, place: part.place }); }
+        const red = tried.checks.findIndex((r) => r.exitCode !== 0); // the first one: after it, the trial ends
+        if (red !== -1) { state.noticed++; state.needed.push({ path: part.path, place: part.place, lines: part.lines, check: checks[red].command }); }
         else state.unnoticed.push({ path: part.path, place: part.place, lines: part.lines });
       }
       if (signal?.aborted && !state.tried) state.reason = 'it was interrupted';

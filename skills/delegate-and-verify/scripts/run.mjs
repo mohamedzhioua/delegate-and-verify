@@ -59,8 +59,8 @@ const TEST_PATHS = [
   /(^|\/)tests?\.([cm]?[jt]sx?|py|rb|php|sh|bash|ps1|lua|exs?|pl|jl|r|dart|swift|rs|c|cc|cpp|java|kt|cs)$|(^|\/)(test-[^/]+|[^/]+-test)\.[cm]?[jt]sx?$/i, // test.js, test-cart.mjs, cart-test.ts
   /(^|\/)(tests?|__tests__|specs?|__snapshots__|e2e|cypress)\/|\.(test|spec|e2e|cy)\.[^/]+$|(^|\/)(test_[^/]+|tests|conftest)\.py$|_(test|spec)\.[^/.]+$/i,
   TEST_DATA,
-  // What only tests load: src/testing/render.tsx, mocks/server.js, testUtils.ts, spec_helper.rb. Not a text, such as docs/testing/start.md.
-  /(^|\/)(testing|mocks?|test[-_]?(utils?|helpers?|support|kit|lib))\/(?!.*\.(md|mdx|rst|adoc)$)|(^|\/)(test[-_]?(utils?|helpers?|setup|support)|setup[-_]?tests?|(spec|rails)_helper)\.[^/.]+$/i,
+  // What only tests load: src/test-utils/render.tsx, testUtils.ts, spec_helper.rb. Not a plain `testing` or `mocks`: RxJS, Hono and undici ship code in such folders.
+  /(^|\/)test[-_]?(utils?|helpers?|support|kit|lib)\/(?!.*\.(md|mdx|rst|adoc)$)|(^|\/)(test[-_]?(utils?|helpers?|setup|support)|setup[-_]?tests?|(spec|rails)_helper)\.[^/.]+$/i,
   /(^|\/)[^/]*Tests?\/|Tests?\.(cs|fs|vb|java|kt|scala|swift|php)$|Spec\.(kt|scala)$/, // MyApp.Tests/, UserTests.cs, UserTest.java
 ];
 const isTest = (path) => TEST_PATHS.some((pattern) => pattern.test(path));
@@ -449,10 +449,12 @@ export async function runJob(options) {
       started = await startedBy(from, after).catch(() => new Map()); // a hint: it must not change a verdict
       result.lookAtFirst = lookAtFirst(result.files, started);
       const edited = result.files.filter((f) => f.change === 'modified' && (isTest(f.path) || started.has(f.path)) && !GIT_RULES.test(f.path)).map((f) => f.path).slice(0, 40);
-      for (const [path, { gone, added }] of await goneLines(repo, runDir, from, after, edited)) {
+      for (const [path, { gone, added, now }] of await goneLines(repo, runDir, from, after, edited)) {
         const entry = result.lookAtFirst.find((f) => f.path === path);
-        if (gone.length) Object.assign(entry, { why: `${whatChanged(path, started)}, ${gone.length} old line(s) are gone: a green check may mean less`, gone });
-        else entry.why = `${whatChanged(path, started)}, ${added} line(s) added, no old line removed`;
+        if (gone.length) {
+          Object.assign(entry, { why: `${whatChanged(path, started)}, ${gone.length} old line(s) are gone: a green check may mean less`, gone });
+          if (gone.length < 4 && now.length && now.length < 4) entry.now = now; // a small change, such as 50 to 51 in the data of a test, says more with both
+        } else entry.why = `${whatChanged(path, started)}, ${added} line(s) added, no old line removed`;
       }
       if (mustChange) {
         const done = new Set(task.joined ? changed : union(earlier?.files, changed));

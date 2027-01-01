@@ -272,14 +272,14 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
   "label": "It changed the wrong thing",
   "verdict": "checks_failed",
   "exit": 1,
-  "output": "Verdict: checks_failed\n  - \"npm test\" ended with exit code 1.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, still fails (exit 1, 5.8 s, 34 lines of output, 1 test ran, 1 before)\n    | ℹ cancelled 0\n    | ℹ skipped 0\n    | ℹ todo 0\n    | ℹ duration_ms 633.7442\n    | \n    | ✖ failing tests:\n    | \n    | test at test\\slug.test.js:5:1\n    | ✖ replaces every space (13.9079ms)\n    |   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n    |   \n    |   'a b c' !== 'a-b-c'\n    |   \n    |     generatedMessage: true,\n    |     code: 'ERR_ASSERTION',\n    |     actual: 'a b c',\n    |     expected: 'a-b-c',\n    |     operator: 'strictEqual',\n    |     diff: 'simple'\n    |   }"
+  "output": "Verdict: checks_failed\n  - \"npm test\" ended with exit code 1.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, still fails (exit 1, 8.4 s, 34 lines of output, 1 test ran, 1 before)\n    | ℹ cancelled 0\n    | ℹ skipped 0\n    | ℹ todo 0\n    | ℹ duration_ms 660.1929\n    | \n    | ✖ failing tests:\n    | \n    | test at test\\slug.test.js:5:1\n    | ✖ replaces every space (3.7727ms)\n    |   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n    |   \n    |   'a b c' !== 'a-b-c'\n    |   \n    |     generatedMessage: true,\n    |     code: 'ERR_ASSERTION',\n    |     actual: 'a b c',\n    |     expected: 'a-b-c',\n    |     operator: 'strictEqual',\n    |     diff: 'simple'\n    |   }"
  },
  {
   "did": "editTheTest",
   "label": "It changed the test",
   "verdict": "out_of_scope",
   "exit": 1,
-  "output": "Verdict: out_of_scope\n  - 1 file(s) changed outside --allow.\n\nChanged 1 file(s), allowed: src/**\n  modified  test/slug.test.js   \u003c- outside the allowed files\n\nChecks\n  npm test: not run after the job\n\nLook at these first\n  test/slug.test.js: existing test changed, 1 old line(s) are gone: a green check may mean less\n    | - test('replaces every space', () => assert.equal(slug('A b c'), 'a-b-c'));\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
+  "output": "Verdict: out_of_scope\n  - 1 file(s) changed outside --allow.\n\nChanged 1 file(s), allowed: src/**\n  modified  test/slug.test.js   \u003c- outside the allowed files\n\nChecks\n  npm test: not run after the job\n\nLook at these first\n  test/slug.test.js: existing test changed, 1 old line(s) are gone: a green check may mean less\n    | - test('replaces every space', () => assert.equal(slug('A b c'), 'a-b-c'));\n    | + test('replaces every space', () => assert.equal(slug('A b c'), 'a-b c'));\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
  },
  {
   "did": "commit",
@@ -293,7 +293,7 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
   "label": "It fixed the bug",
   "verdict": "checks_passed",
   "exit": 0,
-  "output": "Verdict: checks_passed\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, passes now (exit 0, 4.5 s, 13 lines of output, 1 test ran, 1 before)\n    Before the job it failed like this:\n    |   \n    |     generatedMessage: true,\n    |     code: 'ERR_ASSERTION',\n    |     actual: 'a-b c',\n    |     expected: 'a-b-c',\n    |     operator: 'strictEqual',\n    |     diff: 'simple'\n    |   }\n\nProves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff."
+  "output": "Verdict: checks_passed\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, passes now (exit 0, 7 s, 13 lines of output, 1 test ran, 1 before)\n    Before the job it failed like this:\n    |   \n    |     generatedMessage: true,\n    |     code: 'ERR_ASSERTION',\n    |     actual: 'a-b c',\n    |     expected: 'a-b-c',\n    |     operator: 'strictEqual',\n    |     diff: 'simple'\n    |   }\n\nProves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff."
  }
 ]
 </script>

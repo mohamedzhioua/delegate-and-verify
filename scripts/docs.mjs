@@ -84,7 +84,8 @@ function runDemos() {
 }
 
 // Times, the number of output lines, and the last lines of a check differ from run to run, and between systems and versions of npm and Node.
-const stable = (text) => text.replace(/\n +\|.*/g, '').replace(/\d+(\.\d+)? s, \d+ lines of output/g, 'N s, N lines of output').replace(/\d+(\.\d+)?ms/g, 'N ms');
+// The old and new lines of a changed test do not, so they stay.
+const stable = (text) => text.replace(/are gone: .*(\n +\|.*)+/g, (lines) => lines.replaceAll('|', ':')).replace(/\n +\|.*/g, '').replace(/\d+(\.\d+)? s, \d+ lines of output/g, 'N s, N lines of output').replace(/\d+(\.\d+)?ms/g, 'N ms');
 const reports = () => readdirSync(join(root, 'evidence')).filter((f) => f.endsWith('.json')).sort()
   .map((file) => ({ file, ...JSON.parse(read(`evidence/${file}`)) }));
 const passed = (r) => `${r.jobs.filter((j) => j.ok).length} of ${r.jobs.length}`;
