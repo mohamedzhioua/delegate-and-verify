@@ -35,8 +35,8 @@ describe('the new tests on the old code', { concurrency: 3 }, () => {
     assert.equal(r.verdict, 'checks_passed');
     assert.deepEqual(outcomes(r), ['fails_without_change'], render(r));
     assert.deepEqual(r.oldCode.testFiles, ['tests/new.test.cjs']);
-    assert.match(render(r), /node all\.cjs: fails there \(exit 1\), and passes with the change\. So the new tests need the change\. This does not show/);
-    assert.match(r.meaning, /On the old code the new tests fail, so they need the change\./);
+    assert.match(render(r), /node all\.cjs: fails there \(exit 1\), and passes in a copy with the change\. So most likely the new tests need the change\. This does not show/);
+    assert.match(r.meaning, /with the new tests, a check fails on the old code, so most likely they need the change\./);
     assert.match(readFileSync(r.oldCode.checks[0].oldCode.log, 'utf8'), /1 \+ 2/);
     noCopy(r);
   });
@@ -57,7 +57,7 @@ describe('the new tests on the old code', { concurrency: 3 }, () => {
     const r = await tryIt(dir, [...FIX, ...GOOD], { checks: [`node "${real}"`, 'node -e 0'] });
     assert.equal(r.verdict, 'checks_passed', render(r));
     assert.deepEqual(outcomes(r), ['not from the copy', 'not from the copy'], render(r));
-    assert.match(render(r), /could not be tried\. It passes on the old code, and still passes/);
+    assert.match(render(r), /could not be tried\. It passes there, and still passes when the changed files are taken away/);
     assert.match(r.meaning, /Look in the patch for a test that fails without it/);
   });
 
@@ -67,7 +67,7 @@ describe('the new tests on the old code', { concurrency: 3 }, () => {
     const r = await tryIt(dir, [...FIX, ...WEAK]);
     assert.equal(r.verdict, 'checks_passed');
     assert.deepEqual(outcomes(r), ['copy'], render(r));
-    assert.match(render(r), /It also fails in a copy of the files from after the job \(exit 1\), so the copy lacks something/);
+    assert.match(render(r), /It also fails in a copy of the files from after the job \(exit 1\)\. So the reason may be the copy/);
   });
 
   it('copies installed packages, and a link to a package of the repo leads into the copy', async () => {
@@ -81,7 +81,7 @@ describe('the new tests on the old code', { concurrency: 3 }, () => {
       symlinkSync(join(dir, 'packages/lib'), join(dir, 'node_modules/lib'), 'junction');
       const r = await tryIt(dir, ['packages/lib/index.js', FIX[1], 'tests/new.test.cjs', text]);
       assert.equal(r.verdict, 'checks_passed', render(r));
-      assert.deepEqual(r.oldCode.copied, ['node_modules/']);
+      assert.deepEqual(r.oldCode.copied, ['node_modules']);
       assert.deepEqual(outcomes(r), [outcome], render(r));
       assert.deepEqual(readdirSync(join(dir, 'node_modules/lib')), ['index.js']); // the copy is deleted, not what the link leads to
       noCopy(r);
@@ -167,13 +167,13 @@ describe('the new tests on the old code', { concurrency: 3 }, () => {
 
   it('says why it was not tried', async () => {
     const reason = async (files, options) => { const r = await tryIt(project(), files, options); assert.equal(r.verdict, 'checks_passed', render(r)); assert.equal(r.oldCode.tried, false); noCopy(r); return render(r); };
-    assert.match(await reason(FIX), /The new tests were not tried on the old code: the job added or changed no test file\./);
-    assert.match(await reason(WEAK), /the job changed only test files/);
-    assert.match(await reason([...FIX, ...GOOD], { checks: ['node check.cjs'] }), /not every check passed before the job/);
+    assert.match(await reason(FIX), /The new tests were not tried on the old code: the job added or changed no file that is named like a test\./);
+    assert.match(await reason(WEAK), /every file that the job changed is named like a test/);
+    assert.match(await reason([...FIX, ...GOOD], { checks: ['node check.cjs'] }), /a check failed before the job and passes now, and that already shows more/);
     const dir = project();
     put(dir, { 'node_modules/dep/index.js': '' });
     const slow = await tryIt(dir, [...FIX, ...GOOD], { copyLimitMs: -1 });
-    assert.match(render(slow), /the copy could not be made: copying node_modules\/ took more than/);
+    assert.match(render(slow), /the copy could not be made: copying node_modules took more than/);
     noCopy(slow);
   });
 

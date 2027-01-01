@@ -48,7 +48,9 @@ ${notRunNames()}
   --silence <time>       stop the agent when it prints nothing for this long (default 10m for Codex and Claude Code, off for all others; 0 = off)
   --check-timeout <time> stop one check after this long (default 15m)
   --tests-on-old-code    when every check passed before the job too: run the new tests on the files from before it, in a copy outside
-                         the repo. Do they fail without the change? For a bug fix, not for a refactor. It never changes the verdict
+                         the repo. Do they fail without the change? For a bug fix, not for a refactor. It never changes the verdict.
+                         It copies the installed packages and runs every check up to 3 more times. What a check does outside its
+                         folder (a database, an install) happens again too
   --no-baseline          do not run the checks before the job
   --model, --effort      passed to the agent (refused when we know no option for it)
   --out <folder>         where to save the run (default: a new temporary folder)
@@ -102,8 +104,10 @@ function readSession(folder, v, cwd) {
   const known = { model: old.agent.model, effort: old.agent.effort, ...(readOnly ? {} : { allow: earlier.scope, check: earlier.checks.map((c) => c.command) }) };
   const taken = Object.entries(known).filter(([name, value]) => v[name] === undefined && value?.length);
   const words = taken.flatMap(([name, value]) => [value].flat().map((one) => `--${name} ${one}`));
+  const again = !readOnly && earlier.testsOnOldCode && !v['no-baseline'] && !v['tests-on-old-code'];
+  if (again) words.push('--tests-on-old-code');
   if (readOnly && !v['read-only']) words.push('--read-only (give --allow or --check for a job that may change files)');
-  return { to: id, session, earlier, readOnly, ...v, ...Object.fromEntries(taken), takenOver: words.length ? `Taken over from ${folder}: ${words.join(' ')}` : null };
+  return { to: id, session, earlier, readOnly, ...v, ...Object.fromEntries(taken), oldCode: again || v['tests-on-old-code'], takenOver: words.length ? `Taken over from ${folder}: ${words.join(' ')}` : null };
 }
 
 function readStdin() {
@@ -113,26 +117,29 @@ function readStdin() {
 // Text from the agent may hold codes that move the cursor or clear the screen, and so fake a verdict.
 const plain = (text) => text.replaceAll('\t', '  ').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '');
 
+// Word for word from the log of a check that failed. The mark in front shows that the tool did not write it.
+const lastLinesOf = (run) => (run?.lastLines ? run.lastLines.split('\n').map((line) => `    | ${line}`) : []);
+
 const NOT_TRIED = {
-  copy: (c) => `It also fails in a copy of the files from after the job (exit ${c.control?.exitCode ?? 'none'}), so the copy lacks something: files that Git ignores, such as .env or build output, or the Git repo itself.${c.control ? ` Log: ${c.control.log}` : ''}`,
-  'not from the copy': () => 'It passes on the old code, and still passes when the changed files are taken away. So it does not read them from the copy (a link to the installed project, a fixed path, an earlier build), or no test uses them.',
-  'new settings': () => 'It passes on the old code, but the job also changed settings or packages of the project, so with the old ones the new tests may not have run.',
-  'nothing to take away': () => 'It passes on the old code, but the job changed no older code file, so nothing could be taken away to make sure that the check runs the copy.',
+  copy: (c) => `It ${c.control ? `also fails in a copy of the files from after the job (exit ${c.control.exitCode ?? 'none'}). So the reason may be the copy: it has no other file that Git ignores (.env, build output), it is no Git repo, and a port or a database may be in use. Log: ${c.control.log}` : 'did not end by itself.'}`,
+  'not from the copy': () => 'It passes there, and still passes when the changed files are taken away. So it does not read them from the copy (a link to the installed project, a fixed path), or it does not use them.',
+  'new settings': () => 'It passes there, but the job also changed settings or packages of the project, and with the old ones the new tests may not have run.',
+  'nothing to take away': () => 'It passes there, but the job changed no older code file, so nothing could be taken away to make sure that the check reads the copy.',
   time: () => 'It ran out of time (--check-timeout).',
   interrupted: () => 'It was interrupted.',
 };
 
 function renderOldCode({ oldCode: o, task }) {
-  if (!o.tried) return [`The new tests were not tried on the old code: ${o.reason}.`];
-  const out = [`New tests on the old code (a copy of the files from before ${task.joined ? 'the first job' : 'the job'}, with ${o.testFiles.length} test file(s) from after it)`];
-  const passes = o.checks.some((c) => c.outcome === 'fails_without_change') ? 'passes there too' : 'PASSES THERE TOO';
+  const left = o.left ? [`  The copy could not be deleted: ${o.left}`] : [];
+  if (!o.tried) return [`The new tests were not tried on the old code: ${o.reason}.`, ...left];
+  const [name, ...more] = o.testFiles;
+  const out = [`New tests on the old code: the files from before ${task.joined ? 'the first job' : 'the job'}, with ${name}${more.length ? ` and ${more.length} more` : ''} from after it, in a copy`];
   for (const c of o.checks) {
-    if (c.outcome === 'fails_without_change') out.push(`  ${c.command}: fails there (exit ${c.oldCode.exitCode}), and passes with the change. So the new tests need the change. This does not show that they test the right thing: a test that only imports something new fails too. Log: ${c.oldCode.log}`);
-    else if (c.outcome === 'passes_without_change') out.push(`  ${c.command}: ${passes}, and fails when the changed files are taken away. So no test of this check fails without the change.`);
+    if (c.outcome === 'fails_without_change') out.push(`  ${c.command}: fails there (exit ${c.oldCode.exitCode ?? 'none'}), and passes in a copy with the change. So most likely the new tests need the change. This does not show that they test the right thing: a test that only imports something new fails too. Log: ${c.oldCode.log}`);
+    else if (c.outcome === 'passes_without_change') out.push(`  ${c.command}: ${o.outcome === c.outcome ? 'PASSES THERE TOO' : 'passes there too'}, and fails when the changed files are taken away. So no test that it runs from the copy fails without the change.`);
     else out.push(`  ${c.command}: could not be tried. ${NOT_TRIED[c.why](c)}`);
   }
-  if (o.left) out.push(`  The copy could not be deleted: ${o.left}`);
-  return out;
+  return [...out, ...left];
 }
 
 export function render(r) {
@@ -148,7 +155,10 @@ export function render(r) {
   if (r.changedNow?.length) out.push(`  This job changed: ${r.changedNow.slice(0, 20).join(', ')}${r.changedNow.length > 20 ? ` and ${r.changedNow.length - 20} more` : ''}`);
   if (r.checks.length) {
     out.push('', r.task.joined ? 'Checks ("before" is before the first job)' : 'Checks');
-    for (const c of r.checks) out.push(`  ${c.command}: ${c.state}${c.after ? ` (exit ${c.after.exitCode ?? 'none'}, ${c.after.seconds} s, ${c.after.outputLines} lines of output)` : ''}`);
+    for (const c of r.checks) {
+      const tests = Number.isInteger(c.after?.tests) ? `, ${c.after.tests} tests ran${Number.isInteger(c.before?.tests) ? ` (${c.before.tests} before)` : ''}` : '';
+      out.push(`  ${c.command}: ${c.state}${c.after ? ` (exit ${c.after.exitCode ?? 'none'}, ${c.after.seconds} s, ${c.after.outputLines} lines of output${tests})` : ''}`, ...lastLinesOf(c.after));
+    }
   }
   if (r.oldCode) out.push('', ...renderOldCode(r));
   if (r.lookAtFirst.length) {
@@ -160,6 +170,7 @@ export function render(r) {
   list('Changed between the jobs, it is not known by whom (not in the patch, not judged)', r.task.others);
   list('Changed while the checks of an earlier job ran (not in the patch)', r.task.byChecks.filter((path) => !r.changedByChecks.includes(path)));
   list('New files that Git ignores (not in the patch, not compared with --allow)', r.newIgnored);
+  list('Files that Git ignores, changed or deleted by the job (not in the patch, not compared with --allow)', r.changedIgnored);
   list('Changed while the checks ran (not in the patch)', r.changedByChecks);
   if (r.notInspected.length) out.push('', `Not inspected (submodules, nested repos, or files Git was told to stop watching): ${r.notInspected.join(', ')}`);
   if (r.lastLines) out.push('', 'Last lines from the agent', ...r.lastLines.split('\n').map((l) => `  ${l}`));
@@ -231,7 +242,7 @@ async function main(argv) {
   if (old?.takenOver) log(plain(old.takenOver));
   const time = (key) => (v[key] === undefined ? undefined : parseTime(v[key], `--${key}`));
   const result = await runJob({
-    ...shared, brief, cwd, session: old?.session, earlier: old?.earlier, reviews: review?.folder, allow: (old ?? v).allow, checks: (old ?? v).check, readOnly: review ? true : old ? old.readOnly : v['read-only'], baseline: !v['no-baseline'], oldCode: v['tests-on-old-code'],
+    ...shared, brief, cwd, session: old?.session, earlier: old?.earlier, reviews: review?.folder, allow: (old ?? v).allow, checks: (old ?? v).check, readOnly: review ? true : old ? old.readOnly : v['read-only'], baseline: !v['no-baseline'], oldCode: old ? old.oldCode : v['tests-on-old-code'],
     timeoutMs: time('timeout'), silenceMs: time('silence'), checkTimeoutMs: time('check-timeout'), out: v.out,
   });
   if (review) console.log(plain(`Review of ${review.folder}: written by ${review.writer}, verdict ${review.verdict}, reviewed by ${adapter.name}`).replaceAll('\n', ' '));

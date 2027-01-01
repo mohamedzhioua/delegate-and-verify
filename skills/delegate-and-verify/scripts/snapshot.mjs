@@ -132,7 +132,7 @@ export async function checkOut(repo, runDir, tree, folder) {
   const names = splitZ(await git(repo.top, ['config', '--name-only', '-z', '--get-regexp', '^filter\\..*\\.(smudge|process|required)$'], { allowFail: true }));
   const filters = [...new Set(names.map((name) => name.slice(0, name.lastIndexOf('.'))))].flatMap((name) => ['-c', `${name}.smudge=`, '-c', `${name}.process=`, '-c', `${name}.required=false`]);
   await git(repo.top, [...PLAIN_INDEX, 'read-tree', tree], { env });
-  await git(repo.top, [...PLAIN_INDEX, ...filters, '-c', 'core.longpaths=true', 'checkout-index', '-a', '-f', `--prefix=${folder.replaceAll('\\', '/')}/`], { env });
+  await git(repo.top, [...PLAIN_INDEX, ...filters, '-c', 'core.longpaths=true', 'checkout-index', '-a', '-f', `--prefix=${process.platform === 'win32' ? folder.replaceAll('\\', '/') : folder}/`], { env });
 }
 
 // A correction is compared with the files from before the first job of its task, or the changes of that job would go unseen.
@@ -171,6 +171,26 @@ export async function ignoredFiles(repo) {
     return false;
   };
   return all.filter((path) => !insideOne(path));
+}
+
+// For an ignored file that was there before, such as .env: has it changed? Folders are not looked into.
+const HASH_LIMIT = 1024 * 1024; // above this, or after 100 MB in all, the size and the time decide
+export async function ignoredState(repo) {
+  const state = new Map();
+  let left = 100 * HASH_LIMIT;
+  for (const path of await ignoredFiles(repo)) {
+    const file = join(repo.top, path);
+    let sign = 'folder';
+    if (!path.endsWith('/')) {
+      try {
+        const { size, mtimeMs } = statSync(file); // of the file that a link leads to: an agent can write through it
+        const small = size <= HASH_LIMIT && (left -= size) > 0;
+        sign = small ? hashFile(file) ?? 'not readable' : `${size} ${mtimeMs}`;
+      } catch { sign = 'not readable'; }
+    }
+    state.set(path, sign);
+  }
+  return state;
 }
 
 export async function compare(repo, runDir, before, after, allow) {
