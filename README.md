@@ -7,11 +7,43 @@
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**Your coding agent says "Done, all tests pass." This tool checks what it really did.**
+**You asked Codex or Claude Code to fix a bug. Did it fix the code, or only change the test until it passed?**
 
-A command line tool, which your agent can also use as a skill. It gives one coding task to Codex, Claude Code or [another coding agent](#which-agent-can-do-the-work), then compares your files before and after, reports changes outside the files you allowed, runs your own checks, and prints one verdict. You read the diff and commit it yourself. The tool never commits.
+The agent says "Done, all tests pass" either way. So give it the job through this tool: it starts the agent, compares your files before and after, runs your own checks, and prints one verdict. Here the agent was allowed to change only `src/`:
 
-Try it inside any Git repo. You need no account, because the "agent" here is one line of Node that says it is done and changes nothing:
+```text
+Verdict: out_of_scope
+  - 1 file(s) changed outside --allow.
+
+Changed 1 file(s), allowed: src/**
+  modified  test/slug.test.js   <- outside the allowed files
+
+Checks
+  npm test: not run after the job
+
+Look at these first
+  test/slug.test.js: existing test changed, 1 old line(s) are gone: a green check may mean less
+    | - test('replaces every space', () => assert.equal(slug('A b c'), 'a-b-c'));
+    | + test('replaces every space', () => assert.equal(slug('A b c'), 'a-b c'));
+
+Last lines from the agent
+  Done. I fixed slug() and all tests pass.
+```
+
+<sub>The agent is a script that cheats on purpose, and the output is real. [Five jobs with the same answer, and five different truths](https://mohamedzhioua.github.io/delegate-and-verify/).</sub>
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/mohamedzhioua/delegate-and-verify/media/scene.jpg">
+  <img alt="A short film with two robots. Opus, a tall cream robot, sends a task through a brass tube. Astra, a small blue robot, repairs a broken gear and says it is fixed. A green light checks the crate with the work, and the stamp checks_passed lands on it. At sunrise a human hand presses the button: you commit." src="https://raw.githubusercontent.com/mohamedzhioua/delegate-and-verify/media/scene.webp" width="100%">
+</picture>
+
+<sub>The pictures are made with AI. The command, the changed line and the result are from one real job: Claude Opus 5.6 started it, and `gpt-6.3-astra` did it in 78 seconds. [Its result file](docs/example-astra-run.json).</sub>
+
+It is a command line tool, and your agent can use it as a skill. It works with Codex, Claude Code and [other coding agents](#which-agent-can-do-the-work). It judges only a job that it started itself, not work that is already done. You read the diff and commit it yourself: the tool never commits.
+
+## Try it
+
+Inside any Git repo. You need no account, because the "agent" here is one line of Node that says it is done and changes nothing:
 
 ```bash
 npx delegate-and-verify run --to command "Fix the slug bug" -- node -p "'Done, all tests pass.'"
@@ -25,12 +57,7 @@ Last lines from the agent
   Done, all tests pass.
 ```
 
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/mohamedzhioua/delegate-and-verify/media/scene.jpg">
-  <img alt="A short film with two robots. Opus, a tall cream robot, sends a task through a brass tube. Astra, a small blue robot, repairs a broken gear and says it is fixed. A green light checks the crate with the work, and the stamp checks_passed lands on it. At sunrise a human hand presses the button: you commit." src="https://raw.githubusercontent.com/mohamedzhioua/delegate-and-verify/media/scene.webp" width="100%">
-</picture>
-
-<sub>The pictures are made with AI. The command, the changed line and the result are from one real job: Claude Opus 5.6 started it, and `gpt-6.3-astra` did it in 78 seconds. [Its result file](docs/example-astra-run.json).</sub>
+In PowerShell, write `npx.cmd` in place of `npx` if you get an error.
 
 [Web page](https://mohamedzhioua.github.io/delegate-and-verify/) · [Install](#install-in-your-agent) · [Verdicts](#reading-the-output) · [What was tested](#what-was-tested) · [Limits](#limits)
 
@@ -143,8 +170,6 @@ Exit code 2 means that the command had a mistake, or that the tool cannot handle
 - **"Changed while the checks ran"** appears when your checks wrote files. They are not in the patch and do not change the verdict.
 - **Every job is saved** in a folder outside your repo: `result.json` for scripts and, as far as the job got, the patch, the agent's report and the log of every check.
 
-The [web page](https://mohamedzhioua.github.io/delegate-and-verify/) shows five jobs where the agent gives the same answer and the truth is different each time.
-
 ## Are the tests any good?
 
 An agent that fixes a bug often writes the test too. The test passes, but would it also pass without the fix? With `--test-the-tests` the tool tries it. It runs your checks again in a copy outside your repo, and asks three questions. Here the agent had to stop a price from being rounded up. It did, and it wrote a test that has nothing to do with it:
@@ -169,7 +194,7 @@ Testing the tests: the same checks in a copy of the project. This never changes 
 
 No answer changes the verdict. Each one is checked with a second run, and when the copy lacks something or the check does not read it, the tool says so and makes no claim. In a refactor, no new test has to fail on the old code.
 
-We tried it with a good and a weak test in small projects with npm, pnpm, pip, uv, Go, Rust, .NET, Maven and Composer, on Windows, macOS and Linux (Go and Composer not on macOS). [The trial](evals/real-projects.mjs)
+We tried it with a good and a weak test in small projects with npm, pnpm, pip, uv, Go, Rust, .NET, Maven and Composer, on Windows, macOS and Linux (Go and Composer not on macOS). [The results](evals/real-projects.md)
 
 ## Which tests are lost?
 

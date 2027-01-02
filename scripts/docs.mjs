@@ -18,9 +18,9 @@ export const TRY = `run --to command "Fix the slug bug" -- node -p "'Done, all t
 
 // One bug, one task, one sentence from the agent. Only what it does is different.
 export const DEMOS = [
+  { did: 'editTheTest', label: 'It changed the test', verdict: 'out_of_scope' },
   { did: 'nothing', label: 'It did nothing', verdict: 'no_change' },
   { did: 'wrongFix', label: 'It changed the wrong thing', verdict: 'checks_failed' },
-  { did: 'editTheTest', label: 'It changed the test', verdict: 'out_of_scope' },
   { did: 'commit', label: 'It made a commit', verdict: 'git_state_changed' },
   { did: 'fix', label: 'It fixed the bug', verdict: 'checks_passed' },
 ];
@@ -130,6 +130,8 @@ export async function docs({ check }) {
 
   const readme = read('README.md');
   if (!readme.includes(`\`\`\`bash\n${NPX} ${TRY}\n\`\`\`\n\n\`\`\`text\n${first}\n\`\`\``)) problems.push(`README.md must show this command and its real output:\n${NPX} ${TRY}\n\n${first}`);
+  const cheat = demos.find((d) => d.did === 'editTheTest').output;
+  if (!readme.includes(`\`\`\`text\n${cheat}\n\`\`\``)) problems.push(`README.md must show this real output of the agent that changes the test:\n\n${cheat}`);
   if (!readme.includes(`\`\`\`text\n${weak}\n\`\`\``)) problems.push(`README.md must show this real output of --test-the-tests:\n\n${weak}`);
   if (!page.includes(`<code>${NPX} ${TRY}</code>`)) problems.push(`docs/index.html must show this command:\n${NPX} ${TRY}`);
   const byFile = new Map(reports().map((r) => [r.file, r]));

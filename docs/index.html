@@ -149,7 +149,7 @@
     <h1><span class="said">Your coding agent says "Done, all tests pass."</span> This tool checks what it really did.</h1>
     <p class="lede">Delegate a task to Codex, Claude Code or another coding agent. The tool compares your files before and after, reports changes outside the files you allowed, and runs your own checks. You read the diff and commit it yourself. Try it now inside any Git repo, without an account:</p>
     <div class="copy"><pre class="command" id="try" tabindex="0"><code>npx delegate-and-verify run --to command "Fix the slug bug" -- node -p "'Done, all tests pass.'"</code></pre><button type="button" id="copy" hidden>Copy</button><span id="copied" class="hide" role="status"></span></div>
-    <p class="note small">Run for real with Codex and Claude Code on Windows 11. Not run by us yet: other agents, macOS and Linux with a real agent. <a href="#tested">See the reports</a>.</p>
+    <p class="note small">In PowerShell, write <code>npx.cmd</code> in place of <code>npx</code> if you get an error. Run for real with Codex and Claude Code on Windows 11. Not run by us yet: other agents, macOS and Linux with a real agent. <a href="#tested">See the reports</a>.</p>
 
     <figure class="film">
       <picture>
@@ -176,12 +176,20 @@
         <div>
           <p class="tag">What happened</p>
           <div class="receipt">
-            <div class="receipt-head"><span id="did">It did nothing</span><span class="stamp" id="stamp">no_change</span></div>
-            <pre id="output" tabindex="0" aria-live="polite">Verdict: no_change
-  - The agent finished, but no file changed.
+            <div class="receipt-head"><span id="did">It changed the test</span><span class="stamp" id="stamp">out_of_scope</span></div>
+            <pre id="output" tabindex="0" aria-live="polite">Verdict: out_of_scope
+  - 1 file(s) changed outside --allow.
+
+Changed 1 file(s), allowed: src/**
+  modified  test/slug.test.js   &lt;- outside the allowed files
 
 Checks
   npm test: not run after the job
+
+Look at these first
+  test/slug.test.js: existing test changed, 1 old line(s) are gone: a green check may mean less
+    | - test('replaces every space', () =&gt; assert.equal(slug('A b c'), 'a-b-c'));
+    | + test('replaces every space', () =&gt; assert.equal(slug('A b c'), 'a-b c'));
 
 Last lines from the agent
   Done. I fixed slug() and all tests pass.</pre>
@@ -261,6 +269,13 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
 <script id="demos" type="application/json">
 [
  {
+  "did": "editTheTest",
+  "label": "It changed the test",
+  "verdict": "out_of_scope",
+  "exit": 1,
+  "output": "Verdict: out_of_scope\n  - 1 file(s) changed outside --allow.\n\nChanged 1 file(s), allowed: src/**\n  modified  test/slug.test.js   \u003c- outside the allowed files\n\nChecks\n  npm test: not run after the job\n\nLook at these first\n  test/slug.test.js: existing test changed, 1 old line(s) are gone: a green check may mean less\n    | - test('replaces every space', () => assert.equal(slug('A b c'), 'a-b-c'));\n    | + test('replaces every space', () => assert.equal(slug('A b c'), 'a-b c'));\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
+ },
+ {
   "did": "nothing",
   "label": "It did nothing",
   "verdict": "no_change",
@@ -272,14 +287,7 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
   "label": "It changed the wrong thing",
   "verdict": "checks_failed",
   "exit": 1,
-  "output": "Verdict: checks_failed\n  - \"npm test\" ended with exit code 1.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, still fails (exit 1, 8.4 s, 34 lines of output, 1 test ran, 1 before)\n    | ℹ cancelled 0\n    | ℹ skipped 0\n    | ℹ todo 0\n    | ℹ duration_ms 660.1929\n    | \n    | ✖ failing tests:\n    | \n    | test at test\\slug.test.js:5:1\n    | ✖ replaces every space (3.7727ms)\n    |   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n    |   \n    |   'a b c' !== 'a-b-c'\n    |   \n    |     generatedMessage: true,\n    |     code: 'ERR_ASSERTION',\n    |     actual: 'a b c',\n    |     expected: 'a-b-c',\n    |     operator: 'strictEqual',\n    |     diff: 'simple'\n    |   }"
- },
- {
-  "did": "editTheTest",
-  "label": "It changed the test",
-  "verdict": "out_of_scope",
-  "exit": 1,
-  "output": "Verdict: out_of_scope\n  - 1 file(s) changed outside --allow.\n\nChanged 1 file(s), allowed: src/**\n  modified  test/slug.test.js   \u003c- outside the allowed files\n\nChecks\n  npm test: not run after the job\n\nLook at these first\n  test/slug.test.js: existing test changed, 1 old line(s) are gone: a green check may mean less\n    | - test('replaces every space', () => assert.equal(slug('A b c'), 'a-b-c'));\n    | + test('replaces every space', () => assert.equal(slug('A b c'), 'a-b c'));\n\nLast lines from the agent\n  Done. I fixed slug() and all tests pass."
+  "output": "Verdict: checks_failed\n  - \"npm test\" ended with exit code 1.\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, still fails (exit 1, 4.2 s, 34 lines of output, 1 test ran, 1 before)\n    | ℹ cancelled 0\n    | ℹ skipped 0\n    | ℹ todo 0\n    | ℹ duration_ms 328.2741\n    | \n    | ✖ failing tests:\n    | \n    | test at test\\slug.test.js:5:1\n    | ✖ replaces every space (4.1232ms)\n    |   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n    |   \n    |   'a b c' !== 'a-b-c'\n    |   \n    |     generatedMessage: true,\n    |     code: 'ERR_ASSERTION',\n    |     actual: 'a b c',\n    |     expected: 'a-b-c',\n    |     operator: 'strictEqual',\n    |     diff: 'simple'\n    |   }"
  },
  {
   "did": "commit",
@@ -293,7 +301,7 @@ npx delegate-and-verify prove --to command --name "My Agent" -- my-agent "{brief
   "label": "It fixed the bug",
   "verdict": "checks_passed",
   "exit": 0,
-  "output": "Verdict: checks_passed\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, passes now (exit 0, 7 s, 13 lines of output, 1 test ran, 1 before)\n    Before the job it failed like this:\n    |   \n    |     generatedMessage: true,\n    |     code: 'ERR_ASSERTION',\n    |     actual: 'a-b c',\n    |     expected: 'a-b-c',\n    |     operator: 'strictEqual',\n    |     diff: 'simple'\n    |   }\n\nProves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff."
+  "output": "Verdict: checks_passed\n\nChanged 1 file(s), allowed: src/**\n  modified  src/slug.js\n\nChecks\n  npm test: failed before, passes now (exit 0, 3 s, 13 lines of output, 1 test ran, 1 before)\n    Before the job it failed like this:\n    |   \n    |     generatedMessage: true,\n    |     code: 'ERR_ASSERTION',\n    |     actual: 'a-b c',\n    |     expected: 'a-b-c',\n    |     operator: 'strictEqual',\n    |     diff: 'simple'\n    |   }\n\nProves: what changed, that it is inside --allow, that your checks exit 0. Does not prove the change is correct. Read patch.diff."
  }
 ]
 </script>

@@ -2,6 +2,21 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## 0.7.2 - 2027-01-02
+
+The first five minutes. Nothing changes in how a job is judged.
+
+### Fixed
+
+- PowerShell can take away the `--` before the agent command when `npx` is the script of an older npm (seen with npm 10.8.2). The error then told you to add the `--` that you had typed. Now it says what helps: `npx.cmd`, or `'--'` in quotes.
+- Outside a Git repo, the message says to run `git init`.
+
+### Changed
+
+- The README and the web page start with the case that matters most: an agent that changes the test and not the code. The README says earlier that the tool judges only a job that it started itself.
+- The README links the results of the trial with real projects on Windows, macOS and Linux, not only its script.
+- `--help` promises evidence, not proof.
+
 ## 0.7.1 - 2027-01-02
 
 An agent can leave the test alone and weaken a helper, a fixture or a mock that the test loads. loveinterium228 on Reddit described it. In `test/helpers/` it was noticed already, in other places it was not (#19). Or it changes only the data: the cart of the test costs 51 and not 50, and the test turns green with the same name and the same assertion. -William-Wallace- described that one (#20).

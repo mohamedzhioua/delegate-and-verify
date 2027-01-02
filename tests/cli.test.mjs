@@ -21,6 +21,16 @@ describe('command line', { concurrency: 6 }, () => {
     assert.match(cli(dir, ['run', '--to', 'codex', 'fix', 'the', 'bug']).stderr, /3 pieces[\s\S]*--brief/);
   });
 
+  it('says what to do when PowerShell lost the two dashes before the agent command', () => {
+    for (const agent of [['node', '-p', "'Done'"], ['my-agent', '{brief}'], []]) {
+      const r = cli(makeRepo(), ['run', '--to', 'command', 'Fix the slug bug', ...agent]);
+      assert.equal(r.status, 2);
+      assert.match(r.stderr, /PowerShell can lose the "--"[^\n]*npx\.cmd[^\n]*'--'/);
+    }
+    assert.doesNotMatch(cli(makeRepo(), ['run', '--to', 'codex', '--wrong']).stderr, /PowerShell/);
+    assert.doesNotMatch(cli(makeRepo(), ['run', '--to', 'command', '--wrong', 'x', '--', 'node']).stderr, /PowerShell/);
+  });
+
   it('gives the agent the task and the rules it is judged by, by stdin or by file', () => {
     const args = ['run', '--to', 'command', '--read-only', '--brief', '-', '--', process.execPath, FAKE, 'echoBrief'];
     for (const extra of [[], ['{brief}']]) {
