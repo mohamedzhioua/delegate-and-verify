@@ -66,11 +66,11 @@ change no file in the repo and start nothing that writes there (tests, a formatt
 
 **Only in Codex: the user decides whether the agent may run outside the sandbox.** The sandbox has no network, and the other agent needs it,
 and its own sign-in. Tell the user so, then request the approval in the `exec_command` call that starts the tool (tried with codex-cli 0.179.0). Ask for
-every start, and give no `prefix_rule`: a stored approval would cover any later job and any check. If your commands run without a sandbox, skip this.
+every start, and give no `prefix_rule`: a stored approval could cover later jobs too, even with other checks. If your commands run without a sandbox, skip this.
 
 ```text
 sandbox_permissions: "require_escalated"
-justification: "May I start <agent> outside the sandbox? It needs the network and its own sign-in, and it sends the files it reads to its own service. The checks run outside the sandbox too, on the code that <agent> just wrote."
+justification: "May I start <agent> outside the sandbox? It needs the network and its own sign-in, and it sends the files it reads to its own service. Any checks run outside the sandbox too, on the code that <agent> just wrote."
 ```
 
 If it is refused, stop and tell the user: no way around it, no changed Git settings. Without this request the agent is "not found", or Git

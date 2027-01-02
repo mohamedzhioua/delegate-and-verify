@@ -16,7 +16,7 @@ The first five minutes. Nothing changes in how a job is judged.
 - The README starts with the case that matters most, an agent that changes the test and not the code. On the web page it is the first of the five examples. The README now says near the top that the tool judges only a job that it started itself.
 - The README links the [results](evals/real-projects.md) of the trial with small projects on Windows, macOS and Linux, and no longer only its script. The trial ran again with the code of 0.7.1.
 - For Claude Code, the README names the plugin first.
-- In Codex, the skill asks for every start, and for no stored approval: that would cover any later job and any check. Without a sandbox it does not ask.
+- In Codex, the skill asks for every start, and for no stored approval: that could cover later jobs too, even with other checks. Without a sandbox it does not ask.
 - `--help` promises evidence, not proof.
 
 ## 0.7.1 - 2027-01-02
