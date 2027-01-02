@@ -9,12 +9,14 @@ The first five minutes. Nothing changes in how a job is judged.
 ### Fixed
 
 - PowerShell can take away the `--` before the agent command when `npx` is the script of an older npm (seen with npm 10.8.2). The error then told you to add the `--` that you had typed. Now it says what helps: `npx.cmd`, or `'--'` in quotes.
-- Outside a Git repo, the message says to run `git init`.
+- In a folder without a Git repo, the message says to run `git init`.
 
 ### Changed
 
-- The README and the web page start with the case that matters most: an agent that changes the test and not the code. The README says earlier that the tool judges only a job that it started itself.
-- The README links the results of the trial with real projects on Windows, macOS and Linux, not only its script.
+- The README starts with the case that matters most, an agent that changes the test and not the code. On the web page it is the first of the five examples. The README now says near the top that the tool judges only a job that it started itself.
+- The README links the [results](evals/real-projects.md) of the trial with small projects on Windows, macOS and Linux, and no longer only its script. The trial ran again with the code of 0.7.1.
+- For Claude Code, the README names the plugin first.
+- In Codex, the skill asks for every start, and for no stored approval: that would cover any later job and any check. Without a sandbox it does not ask.
 - `--help` promises evidence, not proof.
 
 ## 0.7.1 - 2027-01-02

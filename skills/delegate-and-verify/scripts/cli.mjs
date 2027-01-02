@@ -87,12 +87,13 @@ export function parseTime(text, option) {
 }
 
 // The npx of some npm versions is a PowerShell script, and PowerShell takes the "--" away before the script sees it. So we never get what the user typed.
+const NO_COMMAND = '--to command needs the agent command after --, for example: --to command -- my-agent --file "{brief}"';
 const NO_DASHES = 'PowerShell can lose the "--" before the agent command. There, write npx.cmd in place of npx, or put the two dashes in quotes: \'--\'';
 
 function pickAdapter(to, command) {
   if (!to) throw new UsageError('Say who should do the work: --to codex, --to claude, or --to command -- <any agent command>.');
   if (to === 'command') {
-    if (!command.length) throw new UsageError('--to command needs the agent command after --, for example: --to command -- my-agent --file "{brief}"\nDid you write it? ' + NO_DASHES);
+    if (!command.length) throw new UsageError(NO_COMMAND);
     return commandAdapter(command);
   }
   if (!Object.hasOwn(adapters, to)) throw new UsageError(`"${to}" is not built in (built in: ${Object.keys(adapters).join(', ')}). Any other agent works with: --to command -- <its command>`);
@@ -299,6 +300,7 @@ async function main(argv) {
   if (v.help || !action || action === 'help') return console.log(HELP);
   if (action === 'tools') return showTools();
   if (action !== 'run' && action !== 'prove') throw new UsageError(`"${action}" is not a command. Use run, tools or prove.`);
+  if (cut === -1 && v.to === 'command' && v.continue === undefined) throw new UsageError(`${NO_COMMAND}\nDid you write it? ${NO_DASHES}`);
 
   const abort = new AbortController();
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => abort.abort());

@@ -56,8 +56,8 @@ node "<skill>/scripts/cli.mjs" run --to codex --brief <task file> --allow "src/b
   ignored files that are not in the copy: ask the user before you add one with `--bring`, because it may hold secrets. Write no full path of the repo
   into the task, or the agent may work there.
 - A question about the code: `--read-only`, without `--allow` and `--check`. Time limit: `--timeout 30m` (default 60m). More: `--help`.
-- Exit code 2: the agent did not start. A mistake in the command: correct it and run it again. A message about the repo (merge conflicts,
-  another job): tell the user and change nothing.
+- Exit code 2: the agent did not start. A mistake in the command: correct it and run it again. A message about the repo (no Git
+  repository, merge conflicts, another job): tell the user and change nothing.
 
 **Run it in the background, then wait.** A job can take longer than your own command limit, and a killed command gives no verdict. Until the job ends,
 change no file in the repo and start nothing that writes there (tests, a formatter, an install): it would count as the agent's work. Only with
@@ -65,11 +65,12 @@ change no file in the repo and start nothing that writes there (tests, a formatt
 `result.json` exists there. If the command is gone and there is no `result.json`, treat the job as failed and look at `git status` yourself.
 
 **Only in Codex: the user decides whether the agent may run outside the sandbox.** The sandbox has no network, and the other agent needs it,
-and its own sign-in. Tell the user so, then request the approval in the `exec_command` call that starts the tool (tried with codex-cli 0.179.0):
+and its own sign-in. Tell the user so, then request the approval in the `exec_command` call that starts the tool (tried with codex-cli 0.179.0). Ask for
+every start, and give no `prefix_rule`: a stored approval would cover any later job and any check. If your commands run without a sandbox, skip this.
 
 ```text
 sandbox_permissions: "require_escalated"
-justification: "May I start <agent> outside the sandbox? It needs the network and its own sign-in, and it sends the files it reads to its own service. The checks run outside it too, on the code that it just wrote."
+justification: "May I start <agent> outside the sandbox? It needs the network and its own sign-in, and it sends the files it reads to its own service. The checks run outside the sandbox too, on the code that <agent> just wrote."
 ```
 
 If it is refused, stop and tell the user: no way around it, no changed Git settings. Without this request the agent is "not found", or Git

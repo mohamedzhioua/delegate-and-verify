@@ -27,8 +27,12 @@ describe('command line', { concurrency: 6 }, () => {
       assert.equal(r.status, 2);
       assert.match(r.stderr, /PowerShell can lose the "--"[^\n]*npx\.cmd[^\n]*'--'/);
     }
-    assert.doesNotMatch(cli(makeRepo(), ['run', '--to', 'codex', '--wrong']).stderr, /PowerShell/);
-    assert.doesNotMatch(cli(makeRepo(), ['run', '--to', 'command', '--wrong', 'x', '--', 'node']).stderr, /PowerShell/);
+    assert.match(cli(makeRepo(), ['run', '--review', 'out', '--to', 'command', 'my-agent', '{brief}']).stderr, /PowerShell can lose/);
+    for (const args of [['--to', 'codex', '--wrong'], ['--to', 'command', '--wrong', 'x', '--', 'node'], ['--to', 'command', 'x', '--']]) {
+      const r = cli(makeRepo(), ['run', ...args]);
+      assert.equal(r.status, 2);
+      assert.doesNotMatch(r.stderr, /PowerShell/);
+    }
   });
 
   it('gives the agent the task and the rules it is judged by, by stdin or by file', () => {

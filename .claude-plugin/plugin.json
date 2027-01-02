@@ -1,7 +1,7 @@
 {
   "name": "delegate-and-verify",
   "version": "0.7.2",
-  "description": "Hand a coding task to Codex, Claude Code or another coding agent and get back proof of what it really did: the files changed, whether they were allowed, and your own checks run again.",
+  "description": "Hand a coding task to Codex, Claude Code or another coding agent and get back evidence of what it really did: the files changed, whether they were allowed, and your own checks run again.",
   "author": { "name": "mohamedzhioua" },
   "homepage": "https://mohamedzhioua.github.io/delegate-and-verify/",
   "repository": "https://github.com/mohamedzhioua/delegate-and-verify",

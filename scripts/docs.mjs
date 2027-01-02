@@ -114,6 +114,11 @@ export async function docs({ check }) {
   const old = JSON.parse(/<script id="demos" type="application\/json">\n([\s\S]*?)\n<\/script>/.exec(page)[1].replaceAll('\\u003c', '<'));
   const same = old.length === demos.length && demos.every((d, i) => d.label === old[i].label && d.verdict === old[i].verdict && d.exit === old[i].exit && stable(d.output) === stable(old[i].output));
   const rows = evidenceRows();
+  // What the page shows before its script runs, or without it, is the first job.
+  const [top] = demos;
+  for (const part of [`<span id="did">${escape(top.label)}</span>`, `id="stamp">${top.verdict}</span>`, `aria-live="polite">${escape(top.output)}</pre>`]) {
+    if (!page.includes(part)) problems.push(`docs/index.html must show the first job in its text too:\n${part}`);
+  }
   if (check) {
     if (!same) {
       const [page, real] = [old, demos].map((all) => all.flatMap((d) => [`${d.label}: ${d.verdict}, exit ${d.exit}`, ...stable(d.output).split('\n')]));
