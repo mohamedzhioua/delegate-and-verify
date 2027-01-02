@@ -45,7 +45,7 @@ Last lines from the agent
 | it changed only tests or settings, and no code | `ONLY TESTS OR SETTINGS CHANGED` |
 | it hid a failing test, as in `npm test \|\| exit 0` | `FAILED TESTS, EXIT CODE 0` |
 | it made a test easier | the old line that is gone, under ["Look at these first"](#reading-the-output) |
-| it made a helper or the data of the tests easier, not the test | ["FAILS THERE"](#are-the-tests-any-good), or the file as a part that the check needs, with `--test-the-tests` |
+| it made a helper or the data of the tests easier, not the test | ["FAILS THERE"](#are-the-tests-any-good), or the file as a part that the check needs, with `--test-the-tests`. In a test folder also the old and the new line, under ["Look at these first"](#reading-the-output) |
 | its new test would pass without the fix too | ["PASSES THERE TOO"](#are-the-tests-any-good), with `--test-the-tests` |
 | it skipped or deleted a test | fewer tests than before, or [the names](#which-tests-are-lost) with `--test-report` |
 | it changed `.env` or another single file that Git ignores | the name of the file |

@@ -8,7 +8,7 @@ An agent can leave the test alone and weaken a helper, a fixture or a mock that 
 
 ### Changed
 
-- `--test-the-tests` names the parts of the change that a check needs, not only their number. When a check failed before and passes now, it asks if these are the repair, or something that only tests use. That shows a weakened helper with any name, if it is one of the parts that were tried. With more than one check, it says which one fails without the part. In `result.json` they are under `testTheTests.parts.needed`.
+- `--test-the-tests` names the parts of the change that a check needs, not only their number. When a check failed before and passes now, it asks if these are the repair, or something that only tests use. That shows a weakened helper with any name, if it is one of the parts that were tried. With more than one check, it names the first one that fails without the part. In `result.json` they are under `testTheTests.parts.needed`.
 - The changed input is shown, old and new. "Look at these first" shows the new lines of a test, helper or data file too when the change is small (`now` in `result.json`). Small parts that a check needs are shown with their lines when a check failed before.
 - More names count as tests: folders such as `test-utils` and `test-helpers`, and files such as `testUtils.ts`, `setupTests.ts` and `spec_helper.rb`. So "Look at these first" lists them, and `--test-the-tests` tries the old helper on the new code. A plain `testing` or `mocks` does not count, because some projects ship code there.
 - "FAILS THERE" for the old tests says that a new test may need what was added to a helper. It is not always a weaker test.

@@ -134,13 +134,26 @@ describe('changed data of a test', { concurrency: 2 }, () => {
     const gone = (n) => `${n} old line(s) are gone: a green check may mean less`;
     const old = (...at) => at.map((i) => `\n    | - ${lines[i]}`).join('');
     const plus = (...added) => added.map((line) => `\n    | + ${line}`).join('');
-    await Promise.all([
+    const cases = [
       [lines.slice(0, 3), gone(1), old(3)], // an assertion was deleted, and nothing took its place
       [['// a'], gone(4), old(0, 1, 2, 3)],
       [[lines[0], '// a', '// b', '// c'], gone(3), old(1, 2, 3) + plus('// a', '// b', '// c')],
       [[lines[0], '// a', '// b', '// c', '// d'], gone(3), old(1, 2, 3)],
       [[...lines, '// a'], '1 line(s) added, no old line removed', ''],
-    ].map(async ([now, why, text]) => assert.deepEqual(await shown(...now), [why, text])));
+    ];
+    const all = await Promise.all(cases.map(([now]) => shown(...now))); // every job ends before one of them can fail the test
+    assert.deepEqual(all, cases.map(([, ...expected]) => expected));
+  });
+
+  it('the new lines take no room from the old ones: 15 files show both, and the next ones are only named', async () => {
+    const dir = project();
+    const files = Array.from({ length: 17 }, (_, i) => `test/data/n${i + 10}.txt`);
+    put(dir, Object.fromEntries(files.map((path) => [path, '50\n'])));
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'data');
+    const shown = render(await job(dir, ['write', ...files.flatMap((path) => [path, '51\n'])], { checks: ['node -e 0'] }));
+    for (const [i, path] of files.entries()) assert.equal(shown.includes(`  ${path}: existing test changed, 1 old line(s) are gone: a green check may mean less\n    | - 50\n    | + 51\n`), i < 15, path);
+    assert.equal(shown.split(': existing test changed').length, 18);
   });
 
   it('with two checks, each part says which one fails without it, and a large part is only named', async () => {
@@ -151,7 +164,7 @@ describe('changed data of a test', { concurrency: 2 }, () => {
     const r = await job(dir, ['write', 'src/add.cjs', 'module.exports = (a, b) => {\n  const sum = a + b;\n  // the sum\n  return sum;\n};\n', 'src/list.cjs', "module.exports = ['a', 'b'];\n", 'src/size.cjs', 'module.exports = 2;\n'], { checks: ['npm test', 'node lint.cjs'], testTests: true });
     assert.equal(r.verdict, 'checks_passed');
     assert.deepEqual(r.testTheTests.parts.needed.map((n) => [n.path, n.check]), [['src/add.cjs', 'npm test'], ['src/list.cjs', 'node lint.cjs'], ['src/size.cjs', 'node lint.cjs']], render(r));
-    assert.match(render(r), /"npm test" failed before the job and passes now\. Are these the repair, or something that only tests use\?\n {6}src\/add\.cjs, [^\n]*: "npm test" fails\n {6}src\/list\.cjs, [^\n]*: "node lint\.cjs" fails\n {8}\| -module.*\n {8}\| \+module/);
+    assert.match(render(r), /"npm test" failed before the job and passes now\. Are these the repair, or something that only tests use\? Each line names the first check that fails\. The checks after it were not run\.\n {6}src\/add\.cjs, [^\n]*: "npm test" fails\n {6}src\/list\.cjs, [^\n]*: "node lint\.cjs" fails\n {8}\| -module.*\n {8}\| \+module/);
   });
 });
 

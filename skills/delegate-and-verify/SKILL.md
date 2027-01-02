@@ -112,7 +112,8 @@ What the lines in capitals mean:
 - `FAILS THERE` under "Old tests on the new code": the check is green only because these files were changed. Read them in the patch: a new test
   may need what was added to a helper. If not, and the task did not ask for other behaviour, an old test or helper was weakened.
 - "Are these the repair, or something that only tests use?": read the listed parts. If only helpers, fixtures or mocks are listed, look for the repair in
-  what was not tried: more parts, settings, deleted files. If it is not there either, nothing was repaired: ask for the repair in the code (step 5).
+  what was not tried: more parts, settings, deleted files. If it is not there either, and the task was not to correct that file, nothing was repaired:
+  ask for the repair in the code (step 5).
 - `EVERY CHECK STILL PASSES` without a part: your checks did not notice that part. Read it. If it changes what the code does, ask for a test of it. If it
   is a comment, a text, a rename or a cleanup, leave it.
 - `TESTS LOST` or `FEWER TESTS`: find the lost ones. A renamed test is listed as gone and as new.

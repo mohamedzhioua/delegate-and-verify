@@ -177,7 +177,7 @@ function renderTestTheTests({ testTheTests: t, task, checks }) {
     if (p.noticed) {
       out.push(`    Without ${p.noticed} of them a check fails. That shows that they are used, not that they are tested well: code that no longer compiles fails too.`);
       const green = checks.filter((c) => c.state === 'failed before, passes now').map((c) => `"${c.command}"`);
-      if (green.length) out.push(`    ${green.join(' and ')} failed before ${before} and ${green.length > 1 ? 'pass' : 'passes'} now. Are these the repair, or something that only tests use?`);
+      if (green.length) out.push(`    ${green.join(' and ')} failed before ${before} and ${green.length > 1 ? 'pass' : 'passes'} now. Are these the repair, or something that only tests use?${checks.length > 1 ? ' Each line names the first check that fails. The checks after it were not run.' : ''}`);
       const small = (lines) => ['-', '+'].every((sign) => lines.filter((line) => line[0] === sign).length < 4);
       for (const n of p.needed) out.push(`      ${n.path}, ${n.place}${checks.length > 1 ? `: "${n.check}" fails` : ''}`, ...(green.length && small(n.lines) ? quote(n.lines, 6, '        ') : []));
     }
@@ -236,10 +236,10 @@ export function render(r) {
   if (r.testTheTests) out.push('', ...renderTestTheTests(r));
   if (r.lookAtFirst.length) {
     out.push('', 'Look at these first');
-    let most = 15; // lines in all
+    let most = 15; // old lines in all. The new ones of a small change, at most 3, come on top
     for (const f of r.lookAtFirst) {
-      const lines = f.gone?.length && most > 0 ? quote([...f.gone.map((line) => `- ${line}`), ...(f.now ?? []).map((line) => `+ ${line}`)], Math.min(f.now ? 6 : 5, most)) : [];
-      most -= lines.length;
+      const lines = f.gone?.length && most > 0 ? quote([...f.gone.map((line) => `- ${line}`), ...(f.now ?? []).map((line) => `+ ${line}`)], f.now ? 6 : Math.min(5, most)) : [];
+      most -= f.now ? f.gone.length : lines.length;
       out.push(`  ${f.path}: ${f.why}`, ...lines);
     }
   }
