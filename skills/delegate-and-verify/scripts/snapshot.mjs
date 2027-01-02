@@ -83,7 +83,8 @@ export async function openRepo(cwd) {
     if (/unsafe repository|dubious ownership|safe\.directory/.test(error.message)) {
       throw new UsageError('Git refuses this folder because another user owns it. If your commands run in a sandbox (Codex on Windows), run this one again outside the sandbox, after the user has agreed (SKILL.md, step 2). Otherwise check whose folder it is before you trust it.');
     }
-    throw new UsageError(`This needs a Git repository with a working tree, and Git 2.31 or later. Git said: ${error.message}`);
+    const none = /not a git repository \(or any/.test(error.message) ? ' In a folder without one, run git init first.' : '';
+    throw new UsageError(`This needs a Git repository with a working tree, and Git 2.31 or later.${none} Git said: ${error.message}`);
   }
   const [top, index, objects, commonDir, hooks] = lines;
   const repo = { top, index, objects, commonDir, hooks, names: namesOf(top, cwd) };

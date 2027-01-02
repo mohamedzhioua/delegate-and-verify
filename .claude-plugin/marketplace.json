@@ -6,7 +6,7 @@
     {
       "name": "delegate-and-verify",
       "source": "./",
-      "description": "Hand a coding task to Codex, Claude Code or another coding agent and get back proof of what it really did. One skill. Needs Node 20 or later, Git 2.31 or later, and the other agent installed and signed in."
+      "description": "Hand a coding task to Codex, Claude Code or another coding agent and get back evidence of what it really did. One skill. Needs Node 20 or later, Git 2.31 or later, and the other agent installed and signed in."
     }
   ]
 }

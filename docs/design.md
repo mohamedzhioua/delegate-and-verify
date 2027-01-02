@@ -2,7 +2,7 @@
 
 Status: built as described, 2027-01-01.
 
-**Promise:** give a coding task to any coding agent and get back proof, not a claim.
+**Promise:** give a coding task to any coding agent and get back evidence, not a claim.
 
 ## What a user does
 

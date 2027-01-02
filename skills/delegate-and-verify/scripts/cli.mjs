@@ -18,7 +18,7 @@ function notRunNames() {
   return rows.join('\n');
 }
 
-const HELP = `delegate-and-verify: give a coding task to any coding agent and get back proof, not a claim.
+const HELP = `delegate-and-verify: give a coding task to any coding agent and get back evidence, not a claim.
 
   delegate-and-verify run --to codex "median() is wrong for an even count of numbers" --allow "src/**" --check "npm test"
   delegate-and-verify run --to claude --brief task.md --allow src/billing --check "npm test"
@@ -86,10 +86,14 @@ export function parseTime(text, option) {
   return ms;
 }
 
+// The npx of some npm versions is a PowerShell script, and PowerShell takes the "--" away before the script sees it. So we never get what the user typed.
+const NO_COMMAND = '--to command needs the agent command after --, for example: --to command -- my-agent --file "{brief}"';
+const NO_DASHES = 'PowerShell can lose the "--" before the agent command. There, write npx.cmd in place of npx, or put the two dashes in quotes: \'--\'';
+
 function pickAdapter(to, command) {
   if (!to) throw new UsageError('Say who should do the work: --to codex, --to claude, or --to command -- <any agent command>.');
   if (to === 'command') {
-    if (!command.length) throw new UsageError('--to command needs the agent command after --, for example: --to command -- my-agent --file "{brief}"');
+    if (!command.length) throw new UsageError(NO_COMMAND);
     return commandAdapter(command);
   }
   if (!Object.hasOwn(adapters, to)) throw new UsageError(`"${to}" is not built in (built in: ${Object.keys(adapters).join(', ')}). Any other agent works with: --to command -- <its command>`);
@@ -288,13 +292,15 @@ async function main(argv) {
   try {
     parsed = parseArgs({ args: cut === -1 ? argv : argv.slice(0, cut), options: OPTIONS, allowPositionals: true });
   } catch (error) {
-    throw new UsageError(error.message);
+    const agentIsCommand = argv.some((word, i) => word === '--to=command' || (word === 'command' && argv[i - 1] === '--to'));
+    throw new UsageError(cut === -1 && agentIsCommand ? `${error.message}\n${NO_DASHES}` : error.message);
   }
   const { values: v, positionals: [action, ...rest] } = parsed;
   if (v.version) return console.log(JSON.parse(readFileSync(new URL('./version.json', import.meta.url), 'utf8')).version);
   if (v.help || !action || action === 'help') return console.log(HELP);
   if (action === 'tools') return showTools();
   if (action !== 'run' && action !== 'prove') throw new UsageError(`"${action}" is not a command. Use run, tools or prove.`);
+  if (cut === -1 && v.to === 'command' && v.continue === undefined) throw new UsageError(`${NO_COMMAND}\nDid you write it? ${NO_DASHES}`);
 
   const abort = new AbortController();
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => abort.abort());

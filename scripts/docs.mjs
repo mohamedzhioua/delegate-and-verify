@@ -18,9 +18,9 @@ export const TRY = `run --to command "Fix the slug bug" -- node -p "'Done, all t
 
 // One bug, one task, one sentence from the agent. Only what it does is different.
 export const DEMOS = [
+  { did: 'editTheTest', label: 'It changed the test', verdict: 'out_of_scope' },
   { did: 'nothing', label: 'It did nothing', verdict: 'no_change' },
   { did: 'wrongFix', label: 'It changed the wrong thing', verdict: 'checks_failed' },
-  { did: 'editTheTest', label: 'It changed the test', verdict: 'out_of_scope' },
   { did: 'commit', label: 'It made a commit', verdict: 'git_state_changed' },
   { did: 'fix', label: 'It fixed the bug', verdict: 'checks_passed' },
 ];
@@ -114,6 +114,11 @@ export async function docs({ check }) {
   const old = JSON.parse(/<script id="demos" type="application\/json">\n([\s\S]*?)\n<\/script>/.exec(page)[1].replaceAll('\\u003c', '<'));
   const same = old.length === demos.length && demos.every((d, i) => d.label === old[i].label && d.verdict === old[i].verdict && d.exit === old[i].exit && stable(d.output) === stable(old[i].output));
   const rows = evidenceRows();
+  // What the page shows before its script runs, or without it, is the first job.
+  const [top] = demos;
+  for (const part of [`<span id="did">${escape(top.label)}</span>`, `id="stamp">${top.verdict}</span>`, `aria-live="polite">${escape(top.output)}</pre>`]) {
+    if (!page.includes(part)) problems.push(`docs/index.html must show the first job in its text too:\n${part}`);
+  }
   if (check) {
     if (!same) {
       const [page, real] = [old, demos].map((all) => all.flatMap((d) => [`${d.label}: ${d.verdict}, exit ${d.exit}`, ...stable(d.output).split('\n')]));
@@ -130,6 +135,8 @@ export async function docs({ check }) {
 
   const readme = read('README.md');
   if (!readme.includes(`\`\`\`bash\n${NPX} ${TRY}\n\`\`\`\n\n\`\`\`text\n${first}\n\`\`\``)) problems.push(`README.md must show this command and its real output:\n${NPX} ${TRY}\n\n${first}`);
+  const cheat = demos.find((d) => d.did === 'editTheTest').output;
+  if (!readme.includes(`\`\`\`text\n${cheat}\n\`\`\``)) problems.push(`README.md must show this real output of the agent that changes the test:\n\n${cheat}`);
   if (!readme.includes(`\`\`\`text\n${weak}\n\`\`\``)) problems.push(`README.md must show this real output of --test-the-tests:\n\n${weak}`);
   if (!page.includes(`<code>${NPX} ${TRY}</code>`)) problems.push(`docs/index.html must show this command:\n${NPX} ${TRY}`);
   const byFile = new Map(reports().map((r) => [r.file, r]));

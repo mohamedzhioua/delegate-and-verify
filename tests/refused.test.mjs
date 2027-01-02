@@ -6,7 +6,8 @@ import { CHECK, folder, git, job, makeRepo, refused } from './helpers.mjs';
 
 describe('refused before anything starts', { concurrency: 6 }, () => {
   it('no repo, a merge conflict, a sparse checkout, a broken nested repo', async () => {
-    await refused(job(folder(), ['nothing']), /needs a Git repository/);
+    await refused(job(folder(), ['nothing']), /needs a Git repository[\s\S]*git init/);
+    await refused(job(join(folder(), 'not-there'), ['nothing']), /needs a Git repository(?![\s\S]*git init)/);
     const dir = makeRepo();
     git(dir, 'checkout', '-qb', 'other'); writeFileSync(join(dir, 'notes.md'), 'a\n'); git(dir, 'commit', '-qam', 'a');
     git(dir, 'checkout', '-q', 'main'); writeFileSync(join(dir, 'notes.md'), 'b\n'); git(dir, 'commit', '-qam', 'b');
