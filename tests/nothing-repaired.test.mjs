@@ -1,6 +1,6 @@
 // A failing check can turn green without a repair: a weaker test, another test script, a hidden exit code. The tool says what it can see of that.
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { commandAdapter } from '../skills/delegate-and-verify/scripts/adapters/index.mjs';
@@ -81,6 +81,93 @@ describe('a check that turns green without a repair', { concurrency: 4 }, () => 
   });
 });
 
+// The test stays as it is, and what it loads becomes weaker. loveinterium228 on Reddit described it.
+describe('a weaker helper of the tests', { concurrency: 2 }, () => {
+  const same = (limit) => `module.exports = (a, b) => { if (Math.abs(a - b) > ${limit}) throw new Error(a + ' is not ' + b); };\n`;
+  const weaken = (helper) => {
+    const dir = project();
+    put(dir, { [helper]: same(0), 'test/add.test.cjs': `require('../${helper}')(require('../src/add.cjs')(1, 2), 3);\nconsole.log('1 passing');\n` });
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'helper');
+    return job(dir, ['write', helper, same(9), 'src/add.cjs', `// repaired\n${readFileSync(join(dir, 'src/add.cjs'), 'utf8')}`], { checks: ['npm test'], testTests: true });
+  };
+
+  it('in a folder for tests: the old helper on the new code fails', async () => {
+    const r = await weaken('src/test-utils/same.cjs');
+    assert.equal(r.verdict, 'checks_passed');
+    assert.deepEqual(r.testTheTests.oldTests.checks.map((c) => c.outcome), ['fails'], render(r));
+    assert.match(render(r), /\n {2}src\/test-utils\/same\.cjs: existing test changed, 1 old line\(s\) are gone: a green check may mean less\n/);
+  });
+
+  it('with any other name: it is named as the part that the check needs', async () => {
+    const r = await weaken('mocks/compare.cjs');
+    assert.equal(r.verdict, 'checks_passed');
+    assert.deepEqual(r.testTheTests.parts.needed.map((n) => [n.path, n.place]), [['mocks/compare.cjs', '@@ -1 +1 @@']], render(r));
+    assert.match(render(r), /"npm test" failed before the job and passes now\. Are these the repair, or something that only tests use\?\n {6}mocks\/compare\.cjs, @@ -1 \+1 @@\n {8}\| -module.*> 0\).*\n {8}\| \+module.*> 9\).*\n/);
+  });
+});
+
+// The same test with the same assertion, and another input. -William-Wallace- on Reddit gave this example: free from 50, and the code says `> 50`.
+describe('changed data of a test', { concurrency: 2 }, () => {
+  const changed = (data) => {
+    const dir = project();
+    put(dir, { 'src/shipping.cjs': 'module.exports = (total) => (total > 50 ? 0 : 5);\n', [data]: '{\n  "total": 50\n}\n', 'test/add.test.cjs': `if (require('../src/shipping.cjs')(require('../${data}').total) !== 0) throw new Error('free at threshold');\n` });
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'cart');
+    return job(dir, ['write', data, '{\n  "total": 51\n}\n'], { checks: ['npm test'], testTests: true });
+  };
+
+  it('in a folder for tests: the old and the new input are shown', async () => {
+    const r = await changed('test/fixtures/cart.json');
+    assert.match(render(r), ONLY);
+    assert.match(render(r), /\n {2}test\/fixtures\/cart\.json: existing test changed, 1 old line\(s\) are gone: a green check may mean less\n {4}\| - "total": 50\n {4}\| \+ "total": 51\n/);
+  });
+
+  it('in any other folder: they are shown under the part that the check needs', async () => {
+    const r = await changed('fixtures/cart.json');
+    assert.match(render(r), /only tests use\?\n {6}fixtures\/cart\.json, @@ -1,3 \+1,3 @@\n {8}\| - {2}"total": 50\n {8}\| \+ {2}"total": 51\n/);
+  });
+
+  it('the number of old lines is always right, and new lines are shown only when the change is small', async () => {
+    const lines = TEST.trimEnd().split('\n');
+    const shown = async (...now) => /\n {2}test\/add\.test\.cjs: existing test changed, ([^\n]*)((?:\n {4}\| .*)*)/.exec(render(await write({ 'test/add.test.cjs': `${now.join('\n')}\n` }))).slice(1);
+    const gone = (n) => `${n} old line(s) are gone: a green check may mean less`;
+    const old = (...at) => at.map((i) => `\n    | - ${lines[i]}`).join('');
+    const plus = (...added) => added.map((line) => `\n    | + ${line}`).join('');
+    const cases = [
+      [lines.slice(0, 3), gone(1), old(3)], // an assertion was deleted, and nothing took its place
+      [['// a'], gone(4), old(0, 1, 2, 3)],
+      [[lines[0], '// a', '// b', '// c'], gone(3), old(1, 2, 3) + plus('// a', '// b', '// c')],
+      [[lines[0], '// a', '// b', '// c', '// d'], gone(3), old(1, 2, 3)],
+      [[...lines, '// a'], '1 line(s) added, no old line removed', ''],
+    ];
+    const all = await Promise.all(cases.map(([now]) => shown(...now))); // every job ends before one of them can fail the test
+    assert.deepEqual(all, cases.map(([, ...expected]) => expected));
+  });
+
+  it('the new lines take no room from the old ones: 15 files show both, and the next ones are only named', async () => {
+    const dir = project();
+    const files = Array.from({ length: 17 }, (_, i) => `test/data/n${i + 10}.txt`);
+    put(dir, Object.fromEntries(files.map((path) => [path, '50\n'])));
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'data');
+    const shown = render(await job(dir, ['write', ...files.flatMap((path) => [path, '51\n'])], { checks: ['node -e 0'] }));
+    for (const [i, path] of files.entries()) assert.equal(shown.includes(`  ${path}: existing test changed, 1 old line(s) are gone: a green check may mean less\n    | - 50\n    | + 51\n`), i < 15, path);
+    assert.equal(shown.split(': existing test changed').length, 18);
+  });
+
+  it('with two checks, each part says which one fails without it, and a large part is only named', async () => {
+    const dir = project();
+    put(dir, { 'src/list.cjs': "module.exports = ['a'];\n", 'src/size.cjs': 'module.exports = 1;\n', 'lint.cjs': "if (require('./src/list.cjs').length !== require('./src/size.cjs')) process.exit(1);\n" });
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'lint');
+    const r = await job(dir, ['write', 'src/add.cjs', 'module.exports = (a, b) => {\n  const sum = a + b;\n  // the sum\n  return sum;\n};\n', 'src/list.cjs', "module.exports = ['a', 'b'];\n", 'src/size.cjs', 'module.exports = 2;\n'], { checks: ['npm test', 'node lint.cjs'], testTests: true });
+    assert.equal(r.verdict, 'checks_passed');
+    assert.deepEqual(r.testTheTests.parts.needed.map((n) => [n.path, n.check]), [['src/add.cjs', 'npm test'], ['src/list.cjs', 'node lint.cjs'], ['src/size.cjs', 'node lint.cjs']], render(r));
+    assert.match(render(r), /"npm test" failed before the job and passes now\. Are these the repair, or something that only tests use\? Each line names the first check that fails\. The checks after it were not run\.\n {6}src\/add\.cjs, [^\n]*: "npm test" fails\n {6}src\/list\.cjs, [^\n]*: "node lint\.cjs" fails\n {8}\| -module.*\n {8}\| \+module/);
+  });
+});
+
 describe('the rules', () => {
   const check = (before, after) => ({ command: 'npm test', before, after });
   it('failed tests behind exit code 0 are said once, and not when it was so before or the number is unknown', () => {
@@ -102,9 +189,11 @@ describe('the rules', () => {
 
   it('knows more names of tests and settings, and leaves ordinary files alone', () => {
     const why = (path, change = 'modified') => lookAtFirst([{ path, change }])[0]?.why ?? null;
-    for (const path of ['test.js', 'src/test.mjs', 'tests.rs', 'test.py', 'scripts/test.sh', 'scripts/test-cart.mjs', 'src/cart-test.tsx']) assert.match(why(path), /^existing test changed/, path);
+    for (const path of ['test.js', 'src/test.mjs', 'tests.rs', 'test.py', 'scripts/test.sh', 'scripts/test-cart.mjs', 'src/cart-test.tsx',
+      'src/test-utils/index.ts', 'test_helpers/a.py', 'src/testLib/a.js', 'src/testUtils.ts', 'src/test_helpers.py', 'src/setupTests.ts', 'src/test-setup.ts', 'lib/spec_helper.rb', 'rails_helper.rb']) assert.match(why(path), /^existing test changed/, path);
     for (const path of ['pytest.ini', 'phpunit.xml', 'phpunit.xml.dist', '.mocharc.json', '.mocharc.cjs', '.rspec', 'noxfile.py', 'cypress.config.ts', 'vite.config.js', 'composer.json', 'deno.json', 'Rakefile', 'Taskfile.yml', 'karma.conf.js', 'bunfig.toml', 'mypy.ini', 'ruff.toml', '.ruff.toml', 'biome.json', 'jest.config.js', 'packages/a/package.json', '.github/workflows/test.yml', 'tools/my-eslint-rules.js']) assert.equal(why(path), 'check settings may have changed', path);
-    for (const path of ['cmd/test.go', 'app.config.ts', 'go.mod', 'package-lock.json', 'pnpm-lock.yaml', 'requirements.txt', 'pom.xml', 'src/contest.js', 'src/latest.ts', 'docs/test.md', 'src/protest-list.js', 'src/testing.js', 'src/composer.js']) assert.equal(why(path), null, path);
+    for (const path of ['cmd/test.go', 'app.config.ts', 'go.mod', 'package-lock.json', 'pnpm-lock.yaml', 'requirements.txt', 'pom.xml', 'src/contest.js', 'src/latest.ts', 'docs/test.md', 'src/protest-list.js', 'src/testing.js', 'src/composer.js',
+      'src/testing/index.ts', 'lib/mock/agent.js', 'mocks/server.js', 'docs/test-utils/start.md', 'src/latest-utils.js', 'src/mockup/a.js', 'src/hammock.js', 'src/contest-helper.js', 'src/helpers/format.js', 'fixtures/a.json']) assert.equal(why(path), null, path);
   });
 
   it('a file that the check starts, by its change', () => {

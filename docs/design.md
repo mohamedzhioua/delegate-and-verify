@@ -88,7 +88,8 @@ Two Git tree snapshots, one before and one after, compared with `git diff`.
   second round of checks, they are not run.
 - Changed test files, check settings (`package.json` scripts, CI files) and scripts that a check starts are listed under "Look at these first", because a
   green check means less when the check itself was edited. The line says if a test file is new, changed or deleted, and old lines that are gone from a test
-  are shown. A line that only moved is not gone.
+  are shown. A line that only moved is not gone. With at most three old and three new lines, the new ones are shown as well: 50 that became 51 in the data of
+  a test says nothing with only one half.
 - A check that fails shows its last 20 lines from the log, without stack lines and codes for the terminal. A mark in front shows that the tool did not
   write them.
 
@@ -98,7 +99,10 @@ Two Git tree snapshots, one before and one after, compared with `git diff`.
 the verdict nor the exit code. Most of it came from users on Reddit.
 
 - **New tests on the old code:** the tree from before the task, with the new, changed and deleted test files from after the job.
-- **Old tests on the new code:** the tree from after the job, with every changed or deleted test file as before the task.
+- **Old tests on the new code:** the tree from after the job, with every changed or deleted test file as before the task. What only tests load counts as a
+  test by its folder or name. A plain `testing` or `mocks` does not: RxJS and
+  Hono ship code in such folders, and a repair there would be called a weaker test. A helper with such a name is not put back here, but the next question
+  names it as a part that a check needs, if it is one of the parts that were tried.
 - **Parts of the change:** the tree from after the job without one block of the patch, or without one new file. At most 10, one of each file first, and no
   new one after 15 minutes. We do not flip operators or numbers: without a parser for each language, a flip in a comment or a string gives a false alarm,
   and many others only fail to compile. A part that is taken back is always code that the job really wrote.

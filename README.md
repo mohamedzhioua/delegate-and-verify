@@ -45,6 +45,7 @@ Last lines from the agent
 | it changed only tests or settings, and no code | `ONLY TESTS OR SETTINGS CHANGED` |
 | it hid a failing test, as in `npm test \|\| exit 0` | `FAILED TESTS, EXIT CODE 0` |
 | it made a test easier | the old line that is gone, under ["Look at these first"](#reading-the-output) |
+| it made a helper or the data of the tests easier, not the test | ["FAILS THERE"](#are-the-tests-any-good), or the file as a part that the check needs, with `--test-the-tests`. In a test folder also the old and the new line, under ["Look at these first"](#reading-the-output) |
 | its new test would pass without the fix too | ["PASSES THERE TOO"](#are-the-tests-any-good), with `--test-the-tests` |
 | it skipped or deleted a test | fewer tests than before, or [the names](#which-tests-are-lost) with `--test-report` |
 | it changed `.env` or another single file that Git ignores | the name of the file |
@@ -134,7 +135,7 @@ Exit code 2 means that the command had a mistake, or that the tool cannot handle
 - **Your unfinished work is safe to have.** The saved patch holds only what the agent changed for this task, corrections included.
 - **"Failed before, passes now"** is the strongest line. Each check runs before the first job of a task too. If all of them passed before, the output says that on their own they do not show that the change works. Then look in the patch for a test that fails without it, or [let the tool try it](#are-the-tests-any-good).
 - **The strongest proof:** write the failing test yourself, then delegate the fix and leave the tests out of `--allow`. If the agent changes the test, the job ends as `out_of_scope`.
-- **"Look at these first"** appears when the agent changed test files, check settings or a script that your check starts, because a green check means less when the test was edited. It says if a test is new, changed or deleted, and shows the lines that are gone from an old test or script. That is where an assertion gets looser without a word.
+- **"Look at these first"** appears when the agent changed test files, check settings or a script that your check starts, because a green check means less when the test was edited. It says if a test is new, changed or deleted, and shows the lines that are gone from an old test or script. After a small change, the new lines are shown too. That is where an assertion gets looser, or the data of a test gets easier, without a word.
 - **A check that fails shows its last lines,** straight from its log and not from an agent (only stack lines are left out). So does a check that failed before and passes now, because it may have failed for another reason than you think.
 - **`ONLY TESTS OR SETTINGS CHANGED`** means that a check turned green, and every changed file is named like a test, a setting or a text. Read the patch. It can be right: the test was wrong, or the repair is a setting or a package. Or the check is only easier to pass now. **`FAILED TESTS, EXIT CODE 0`** means that the check passes while its own output names failed tests. Both are warnings and do not change the verdict. To be sure, allow the code without the tests, such as `--allow "src/**"` when the tests are in `test/`: then such a job ends as `out_of_scope`.
 - **`38 tests ran, 41 before`:** the tool reads the number of tests from the output of the usual test runners and warns when it fell. An output that it does not know gives no number. [By name](#which-tests-are-lost) is better.
@@ -163,8 +164,8 @@ Testing the tests: the same checks in a copy of the project. This never changes 
 ```
 
 - **New tests on the old code.** They should fail there. If they do, you see the last lines: is it the assertion of a new test, or only an import that did not exist yet?
-- **Old tests on the new code.** They should pass. `FAILS THERE` means that the change is green only because an old test was changed too.
-- **Parts of the change.** The tool takes back one part at a time, at most 10, and your checks should turn red. It works in every language, because it only uses the parts of the patch. A part that no check notices can also be a comment or a rename, so look at it before you judge.
+- **Old tests on the new code.** They should pass. `FAILS THERE` means that the change is green only because an old test was changed too. Helpers and snapshots of tests count as tests, if their folder or name says so, such as `test/helpers/`, `src/test-utils/` or `setupTests.ts`. A plain `mocks/` or `testing/` does not, because some projects ship code there. The next answer names such a file.
+- **Parts of the change.** The tool takes back one part at a time, at most 10, and your checks should turn red. It works in every language, because it only uses the parts of the patch. The parts that a check needs are listed too, and small ones with their lines if a check failed before the job. If that is a file that only tests load, and not the repair, a helper may have been made weaker, or only the data was changed: shipping is free from 50, the code says `> 50`, and the cart of the test now costs 51. A part that no check notices can also be a comment or a rename, so look at it before you judge.
 
 No answer changes the verdict. Each one is checked with a second run, and when the copy lacks something or the check does not read it, the tool says so and makes no claim. In a refactor, no new test has to fail on the old code.
 
